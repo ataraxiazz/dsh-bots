@@ -134,11 +134,11 @@ it. Widen the window to restore your widths. The Harness sidebar stays as you le
   not tell a page where a dropped file is) the picker opens searching its name, and one click references it.
 - **Files a bot hands you show as cards.** When a bot hands finished files over with Harness's `present` (the **Hand
   over files** ability), each shows as a card under its answer, or on its own when it says nothing. Click a card to
-  preview beside the current chat (below it on narrow screens) and keep writing. **Workspace files** lets you browse
-  the producing session's folder: for a project task, its project folder, even when the dispatcher forwarded the card.
-  Static HTML, Markdown, text, common source files and images preview inline. HTML runs no scripts and loads no external
-  assets. For PDFs, Office documents and other unsupported or oversized files, you can open the source conversation.
-  Older hosts without workspace file reads keep the previous opening behavior. The card's buttons still open the file
+  preview it in the native DSH sidebar without leaving the chat. DSH selects matching BetterSidebar viewers when enabled.
+  If the sidebar is unavailable and the host supports workspace reads, Bots shows its own preview. **Workspace files**
+  then lets you browse the producing session's folder, even for forwarded files. This fallback supports static HTML,
+  Markdown, text, common source files and images. HTML runs no scripts and loads no external assets. For unsupported
+  or oversized files, you can open the source conversation. The card's buttons still open the file
   in its default app (when Harness can) or download it. Nothing is copied, so you
   open the file as it is now; one that was moved or deleted says so. Files a task's bot hands over go with its report,
   where you asked, and show on the task's reports too; a report that goes to the dispatcher first brings them along

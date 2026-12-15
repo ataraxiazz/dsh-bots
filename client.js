@@ -1831,7 +1831,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             delegation ? h(TaskCard, { t, id: ticketId, botId: m.to, title: firstLine(m.text) }) : null,
             h(Clamp, { t, text: m.text, lines: 6, style: { fontSize: SMALL } }),
             h(MessageImages, { t, images: imagesOf(m), max: 96 }),
-            h(MessageFiles, { files: filesOf(m) }),
+            h(MessageFiles, { files: filesOf(m), message: m }),
             h(DeliveredFiles, { t, files: deliveredOf(m), onPreview }),
           ),
         );
@@ -1864,7 +1864,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         short ? h('div', { className: 'dshb-tbody dshb-clamp2', 'data-dsh-bots-short': true }, str(m.text).trim()) : null,
         // The images a bot passed on (Bots 0.17), small, in every level but the one-line one.
         level !== 'line' && imagesOf(m).length ? h('div', { className: 'dshb-tbody' }, h(MessageImages, { t, images: imagesOf(m), max: 56 })) : null,
-        level !== 'line' && filesOf(m).length ? h('div', { className: 'dshb-tbody' }, h(MessageFiles, { files: filesOf(m) })) : null,
+        level !== 'line' && filesOf(m).length ? h('div', { className: 'dshb-tbody' }, h(MessageFiles, { files: filesOf(m), message: m })) : null,
         // The files a worker handed over with its report (Bots 0.22).
         level !== 'line' && deliveredOf(m).length ? h('div', { className: 'dshb-tbody' }, h(DeliveredFiles, { t, files: deliveredOf(m), onPreview })) : null,
       );
@@ -1978,7 +1978,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 'div',
                 { style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, width: '100%', minWidth: 0, opacity: m.local && !m.failed ? 0.8 : 1 } },
                 worded || imgs.length ? null : h(ReplyAction, { t, m, onReply }),
-                h('div', { style: { maxWidth: '78%', minWidth: 0 } }, h(MessageFiles, { files: refs, align: 'flex-end' })),
+                h('div', { style: { maxWidth: '78%', minWidth: 0 } }, h(MessageFiles, { files: refs, message: m, botId, align: 'flex-end' })),
               )
             : null,
           state,
@@ -4715,7 +4715,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               fact(t('taskFactFrom'), fromValue, 'from'),
               fact(t('taskFactUpdated'), h('span', { title: fmtDate(toMs(v.updatedAt)) }, fmtAgo(t, v.updatedAt)), 'updated'),
             ),
-            str(v.text).trim() ? h(Section, { title: t('taskAsked') }, h('div', { className: 'dshb-card', 'data-dsh-bots-ticket-text': true, style: { display: 'flex', flexDirection: 'column', gap: 8 } }, h(Clamp, { t, text: v.text, lines: 8, style: { fontSize: SMALL } }), h(MessageImages, { t, images: imagesOf(v), max: 120 }), h(MessageFiles, { files: filesOf(v) }))) : null,
+            str(v.text).trim() ? h(Section, { title: t('taskAsked') }, h('div', { className: 'dshb-card', 'data-dsh-bots-ticket-text': true, style: { display: 'flex', flexDirection: 'column', gap: 8 } }, h(Clamp, { t, text: v.text, lines: 8, style: { fontSize: SMALL } }), h(MessageImages, { t, images: imagesOf(v), max: 120 }), h(MessageFiles, { files: filesOf(v), message: v, botId: v.botId }))) : null,
             h(
               Section,
               { title: t('taskReports') },
@@ -4979,7 +4979,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
     /** The files a bot handed over with a message (Bots 0.22). */
     const deliveredOf = (m) => (Array.isArray(m?.delivered) ? m.delivered.filter((f) => f && typeof f.path === 'string') : []);
     /** The last part of a path: the file's own name. */
-    const baseName = (path) => str(path).split('/').pop() || str(path);
+    const baseName = (path) => str(path).split(/[\\/]/).pop() || str(path);
     /**
      * The address Harness's right sidebar opens a file of a conversation by (as its chat does, see
      * `fileAddressFor` in dsh-util-workspace-path): a file inside the conversation's folder by its path there.
@@ -5373,7 +5373,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const gone = state === 'gone';
       const canOpen = !gone && host?.available === true;
       const canPreview = !gone && (onPreview || hostEnv?.canPreview?.());
-      const previewHint = onPreview ? 'previewHere' : 'deliveredPreview';
+      const previewHint = onPreview && !hostEnv?.canPreview?.() ? 'previewHere' : 'deliveredPreview';
       const coords = new URLSearchParams({ sessionId: f.sessionId, seq: String(f.seq), index: String(f.index) }).toString();
       const download = `${R}delivered/${encodeURIComponent(f.sessionId)}/${f.seq}/${f.index}`;
       // A failure says so on the card for a moment; a file that is gone stays so.
@@ -5403,8 +5403,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           .catch(() => fail('saveFailed'));
       const main = () => {
         if (gone) return;
+        if (hostEnv?.previewFile?.(f)) return onPreview?.(null);
         if (onPreview) return onPreview(f, () => setState('gone'));
-        if (canPreview && hostEnv.previewFile(f)) return;
         if (canOpen) open();
         else void save();
       };
@@ -5512,7 +5512,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       }, [files, sessionId, path]);
       const status = !kind ? 'previewUnsupported' : body?.status ?? (!body ? 'loading' : '');
       if (status) return h('div', { role: 'status', style: { padding: 16, color: C.muted, fontSize: SMALL } }, t(status),
-        status !== 'loading' && status !== 'deliveredGone' && env.canPreview?.() ? h('div', { style: { marginTop: 8 } }, h('button', { type: 'button', className: 'dshb-link', onClick: () => env.previewFile({ sessionId, path }) }, t('previewInSession'))) : null);
+        status !== 'loading' && status !== 'deliveredGone' && env.canOpen?.() ? h('div', { style: { marginTop: 8 } }, h('button', { type: 'button', className: 'dshb-link', onClick: () => env.openSession(sessionId) }, t('previewInSession'))) : null);
       if (kind === 'html') return h('iframe', { title: baseName(path), sandbox: '', referrerPolicy: 'no-referrer', srcDoc: body.html, style: { flex: 1, minHeight: 0, width: '100%', border: 0, background: '#fff' } });
       return h('div', { className: 'dshb-scroll', style: { flex: 1 } },
         body.url ? h('img', { src: body.url, alt: baseName(path), onError: () => setBody({ status: 'previewFailed' }), style: { maxWidth: '100%', display: 'block', margin: '12px auto' } })
@@ -5521,12 +5521,24 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
     }
 
     /** A message's file references: a chip each, with the file's name (its full path as the tooltip). */
-    function MessageFiles({ files, align = 'flex-start' }) {
+    function MessageFiles({ files, message, botId, align = 'flex-start' }) {
       if (!files?.length) return null;
       return h(
         'div',
         { style: { display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: align, minWidth: 0 } },
-        files.map((f) => h('span', { key: f.path || f.name, className: 'dshb-fileref', 'data-dsh-bots-msg-file': f.name, title: str(f.path) || f.name }, h('span', { style: { display: 'inline-flex', flex: 'none', color: C.muted } }, Icon.file(12)), h('span', { className: 'dshb-fileref-name' }, baseName(f.name)))),
+        files.map((f) => {
+          const sessionId = f.sessionId || message?.sessionId || /^panel:([^:]+)/.exec(message?.thread)?.[1] || botById(botId || message?.chat)?.sessionId;
+          const clickable = sessionId && f.path && hostEnv?.canPreview?.();
+          return h(
+            clickable ? 'button' : 'span',
+            {
+              key: f.path || f.name, className: 'dshb-fileref', 'data-dsh-bots-msg-file': f.name, title: str(f.path) || f.name,
+              ...(clickable ? { type: 'button', style: { cursor: 'pointer' }, onClick: () => hostEnv.previewFile({ sessionId, path: f.path }) } : {}),
+            },
+            h('span', { style: { display: 'inline-flex', flex: 'none', color: C.muted } }, Icon.file(12)),
+            h('span', { className: 'dshb-fileref-name' }, baseName(f.name)),
+          );
+        }),
       );
     }
 
@@ -9838,6 +9850,81 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 
     // --- the panel ----------------------------------------------------------------------------
 
+    function createPanelDock(service, shownPanel, openPanel, PanelFallback) {
+      let target = null;
+      let restoreMain;
+      let stop = null;
+      const listeners = new Set();
+      const notify = () => listeners.forEach((fn) => fn());
+      function leave() {
+        stop?.();
+        if (!target) return;
+        const node = target;
+        target = null;
+        restoreMain();
+        notify();
+        node.remove();
+      }
+      function Anchor(props) {
+        const marker = useRef(null);
+        const [fallback, setFallback] = useState(false);
+        React.useLayoutEffect(() => {
+          const main = marker.current?.closest('[data-global-panel]');
+          if (!main?.parentElement) {
+            setFallback(true);
+            return;
+          }
+          if (!target) {
+            target = document.createElement('div');
+            target.style.cssText = 'display:flex;flex:1;min-height:0;min-width:0';
+            const previous = main.style.display;
+            restoreMain = () => { main.style.display = previous; };
+            main.style.display = 'none';
+            main.after(target);
+            notify();
+          }
+          return () => { if (!stop) leave(); };
+        }, []);
+        return fallback ? h(PanelFallback, props) : h('span', { ref: marker, hidden: true });
+      }
+      function open(sidebar, address) {
+        const layout = service('layout');
+        if (!target || !layout?.panelInfo?.subscribe || shownPanel() !== PANEL_ID) return false;
+        const main = target.previousElementSibling;
+        if (!main?.hasAttribute('data-global-panel')) return false;
+        let timer, unsubscribe;
+        stop = () => {
+          stop = null;
+          clearInterval(timer);
+          unsubscribe?.();
+        };
+        try {
+          layout.selectPanel(null);
+          const seat = sidebar.mounted.getSnapshot();
+          if (!seat) throw new Error('No active Harness session');
+          sidebar.openResource(address);
+          const check = () => {
+            if (!stop) return;
+            if (shownPanel() === PANEL_ID) stop();
+            else if (shownPanel() !== null || sidebar.mounted.getSnapshot() !== seat) leave();
+            else if (sidebar.isExpanded?.() === false) openPanel();
+          };
+          unsubscribe = layout.panelInfo.subscribe(check);
+          timer = setInterval(check, 250);
+          return true;
+        } catch {
+          openPanel();
+          stop?.();
+          return false;
+        }
+      }
+      return {
+        Anchor, open, leave, active: () => Boolean(stop), attached: () => Boolean(target),
+        target: () => target,
+        subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+      };
+    }
+
     function BotsPanel(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT;
       const env = props.env ?? nullEnv;
@@ -9904,7 +9991,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const workspaceFiles = env.workspaceFiles?.();
       const env2 = {
         ...env,
-        previewHere: workspaceFiles ? (f, onGone) => setPreview({ f, path: f.path, onGone }) : null,
+        previewHere: workspaceFiles ? (f, onGone) => setPreview(f ? { f, path: f.path, onGone } : null) : null,
         openBot: (bot) =>
           Promise.resolve(env.openBot(bot)).then((ok) => {
             if (ok === false) showToast(t('openFailed'), 'error');
@@ -12725,6 +12812,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             return undefined;
           }
         };
+        let dock = null;
         const openPanel = () => {
           try {
             const layout = service('layout');
@@ -12776,7 +12864,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             const now = v && typeof v === 'object' && 'activePanelId' in v ? v.activePanelId : shownPanel();
             const was = last;
             last = now;
-            if (was !== PANEL_ID || now !== null) return;
+            if (dock?.active() || was !== PANEL_ID || now !== null) return;
             const at = Date.now();
             if (at - (Number(store.rotatingAt) || 0) < ROTATE_WINDOW_MS) return void bringBack(store.lastChat);
             // The Host may have started the topic (a message after a quiet spell, a long conversation): ask it, twice at most.
@@ -12812,6 +12900,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           try {
             const ws = service('uiWorkspace');
             if (!id || typeof ws?.openSession !== 'function') return false;
+            dock?.leave();
             ws.openSession(id);
             return true;
           } catch {
@@ -12875,34 +12964,22 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               return undefined;
             }
           },
-          /** Whether a file a bot handed over can be previewed in Harness (its conversation, and the file beside it). */
-          canPreview: () => typeof service('uiWorkspace')?.openSession === 'function' && typeof service('sidebarRight')?.openResource === 'function',
-          /**
-           * Preview a file a bot handed over (Bots 0.22): its conversation opens, and the file opens in the
-           * right sidebar beside it once that conversation is on screen. False when it cannot.
-           */
+          canPreview: () => typeof service('sidebarRight')?.openResource === 'function',
           previewFile: (f) => {
+            if (!f?.sessionId || !f.path) return false;
             const sidebar = service('sidebarRight');
-            if (!f?.sessionId || !f.path || typeof sidebar?.openResource !== 'function' || !openSession(f.sessionId)) return false;
-            let cwd;
+            if (!sidebar?.openResource) return false;
             try {
-              cwd = service('sessions')?.list?.getSnapshot?.()?.byId?.[f.sessionId]?.cwd;
+              const cwd = service('sessions')?.list?.getSnapshot?.()?.byId?.[f.sessionId]?.cwd;
+              // Let Harness rank its own viewers and extension claims (including BetterSidebar).
+              // Even when another session hosts the dock, the file belongs to the producing session.
+              const address = fileAddress(f.sessionId, cwd, f.path);
+              if (sidebar.mounted?.getSnapshot && !sidebar.mounted.getSnapshot() && dock?.attached()) return dock.open(sidebar, address);
+              sidebar.openResource(address);
+              return true;
             } catch {
-              cwd = undefined;
+              return false;
             }
-            const address = fileAddress(f.sessionId, typeof cwd === 'string' ? cwd : '', f.path);
-            const until = Date.now() + 5000;
-            const place = () => {
-              try {
-                const shown = sidebar.mounted?.getSnapshot?.();
-                if (shown === f.sessionId) return void sidebar.openResource(address);
-              } catch {
-                // Its conversation is not ready for it yet.
-              }
-              if (Date.now() < until) setTimeout(place, 120);
-            };
-            place();
-            return true;
           },
         };
         hostEnv = env;
@@ -12917,7 +12994,18 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'bot_schedule', locale: NS }, withT(ScheduleView)));
         // The panel: an icon in the sidebar's panel row, and the main panel it opens.
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 31, label: () => tr('title') }, BotsGlyph));
-        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, withT(BotsPanel)));
+        const Panel = withT(BotsPanel);
+        // Global panels suppress the native rightbar. Keep a single React tree in the
+        // persistent centre column while Harness temporarily enables its conversation dock.
+        if (ReactDOM?.createPortal && React.useSyncExternalStore && typeof ctx.slots.spec === 'function') {
+          dock = createPanelDock(service, shownPanel, openPanel, Panel);
+          ctx.effect(() => () => dock.leave(), 'bots: detach preview dock');
+          ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: PANEL_ID, locale: NS }, (props) => {
+            const target = React.useSyncExternalStore(dock.subscribe, dock.target);
+            return target ? ReactDOM.createPortal(h(Panel, props), target) : null;
+          }));
+        }
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, dock ? dock.Anchor : Panel));
         // Which bot a conversation belongs to.
         ctx.slots.inject('conversation.session.header.utilities', () =>
           ctx.slots.register({ name: 'conversation.session.header.utilities', id: 'bots', key: 'bots', order: 40, locale: NS }, withT(SessionBadge)),

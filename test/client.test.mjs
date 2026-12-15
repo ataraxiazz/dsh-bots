@@ -4714,6 +4714,25 @@ test('chat: a relayed file previews beside the draft and uses the producing task
   });
 });
 
+test('chat: native viewers receive the producing task address even with workspace reads available', async () => {
+  const name = '报告 #1.xlsx';
+  const file = { path: 'C:\\work\\' + name, name, sessionId: 'ticket-release', seq: 12, index: 0 };
+  const calls = [];
+  await withFixtures(() => {
+    MESSAGES.push({ id: 'native', from: 'bot-a', to: 'user', chat: 'bot-a', text: 'Ready', at: Date.now(), kind: 'reply', thread: 'panel:sess-a', delivered: [file] });
+  }, async () => {
+    const v = await openTab('chat', 'bot-a', {
+      remote: { workspaceFiles: { readBytes: () => calls.push('read') } },
+      uiWorkspace: { openSession: () => calls.push('navigate') },
+      sidebarRight: { mounted: { getSnapshot: () => 'ambient' }, openResource: (...args) => calls.push(args) },
+      sessions: { list: { getSnapshot: () => ({ byId: { 'ticket-release': { cwd: 'C:\\work' } } }) } },
+    });
+    findAll(v.tree, (n) => n.props['data-dsh-bots-delivered-preview'] === name)[0].props.onClick();
+    assert.deepEqual(calls, [['dsh-resource://file/session/ticket-release/' + encodeURIComponent(name)]]);
+    v.hooks.runCleanups();
+  });
+});
+
 test('chat: hosts without workspace file reads keep the native preview, open and download actions (0.22)', async () => {
   const now = Date.now();
   const plan = { path: '/work/发布清单.md', name: '发布清单.md', sessionId: 'sess-a', seq: 12, index: 0 };
@@ -4728,7 +4747,7 @@ test('chat: hosts without workspace file reads keep the native preview, open and
     const opened = [];
     const resources = [];
     const asked = [];
-    let mounted;
+    let mounted = 'ambient';
     const services = {
       uiWorkspace: {
         openSession: (id) => {
@@ -4783,9 +4802,9 @@ test('chat: hosts without workspace file reads keep the native preview, open and
     assert.equal(findAll(card('notes.txt'), (n) => n.props['data-dsh-bots-delivered-preview'])[0].props.disabled, true);
     assert.equal(findAll(card('notes.txt'), (n) => n.props['data-dsh-bots-delivered-open']).length, 0);
     assert.equal(findAll(card('notes.txt'), (n) => n.props['data-dsh-bots-delivered-save'])[0].props.disabled, true);
-    // A click previews it in Harness: its conversation, and the file beside it by its path in that conversation's folder.
+    // A click previews it in Harness: the file opens without navigating away.
     findAll(card('发布清单.md'), (n) => n.props['data-dsh-bots-delivered-preview'])[0].props.onClick();
-    assert.deepEqual(opened, ['sess-a']);
+    assert.deepEqual(opened, []);
     assert.deepEqual(resources, [`dsh-resource://file/session/sess-a/${encodeURIComponent('发布清单.md')}`]);
     // Harness can open it on this computer: by where it recorded the file, never by its path.
     findAll(card('发布清单.md'), (n) => n.props['data-dsh-bots-delivered-open'])[0].props.onClick({ stopPropagation() {} });
