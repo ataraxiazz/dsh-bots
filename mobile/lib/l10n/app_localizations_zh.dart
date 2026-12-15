@@ -279,9 +279,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noBots => '还没有 Bot。';
 
   @override
-  String get avatarDrawing => '正在画新头像…';
-
-  @override
   String botsVersion(String version, String computer) {
     return '$computer 上的 Bots $version';
   }
@@ -1780,17 +1777,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get avatarFromPhotos => '从相册选择';
 
   @override
-  String get avatarGenerate => 'AI 生成';
-
-  @override
-  String get avatarGenerated => '新头像已生成。';
-
-  @override
-  String avatarGenFailed(String reason) {
-    return 'AI 头像生成失败：$reason';
-  }
-
-  @override
   String get avatarLetters => '字母';
 
   @override
@@ -2190,15 +2176,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get generateStyleHint => '可选的风格说明——画面会根据 Bot 的名字、简介和人设来画。';
-
-  @override
-  String get generateStylePlaceholder => '例如：水彩小狐狸、扁平图标、像素风';
-
-  @override
-  String get generatingAvatar => '生成中…（最多约一分钟）';
-
-  @override
   String get getKey => '获取 Key';
 
   @override
@@ -2257,9 +2234,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String hoursN(String n) {
     return '$n 小时';
   }
-
-  @override
-  String get imageGenMissing => '安装「图片」插件后可用 AI 生成头像（「应用」页的推荐里可以一键安装）';
 
   @override
   String get importAction => '导入';

@@ -433,10 +433,6 @@ A bot works in ordinary Harness conversations, so everything Harness can do, a b
     whole skill folder comes along, scripts included;
   - **Add from a folder**: pick a skill folder on this machine (or a folder holding several, e.g.
     `~/.claude/skills`); linked, not copied, so editing the folder is enough;
-  - **Add from Magpie**: shown when this machine has a [Magpie](https://usemagpie.ai) skill library
-    (`~/.config/magpie/library/skills`, or under `XDG_CONFIG_HOME` for its command line). It lists the library's skills
-    and which agents Magpie gives each to. They are linked, not copied, so when Magpie updates or edits a skill, the bot
-    uses the new version; install, update and remove them in Magpie. The skill's card says **Magpie**;
   - a skill name is used once per bot: adding one that is already there is skipped, and importing again
     from the same GitHub folder updates it in place;
   - up to 50 skills can be on at once (each one on is in the bot's prompt every turn); a bot keeps up to
@@ -465,8 +461,7 @@ A bot works in ordinary Harness conversations, so everything Harness can do, a b
 | Maps & local | Amap 🔑, Baidu Maps 🔑 |
 | Custom | Any local (stdio) or remote (Streamable HTTP) MCP server |
 
-  Two are featured at the top, each with a one-click install: [Open Computer Use](#open-computer-use) and
-  [Images](#images).
+  Install [Open Computer Use](#open-computer-use) directly from the app gallery.
 
   ![Apps](https://raw.githubusercontent.com/kadaliao/dsh-bots/main/docs/en-apps.png)
 
@@ -475,11 +470,7 @@ A bot works in ordinary Harness conversations, so everything Harness can do, a b
 - **Schedules** are ordinary Harness scheduled tasks, also on the Automation page. A scheduled task missed while
   Harness was closed runs when it starts again, once (its latest occurrence): that is Harness's rule, and Bots adds
   no runs of its own. A team with many schedules can open several tasks at once after a start, and use many tokens.
-- **AI avatars**: with the [Images plugin](#images), draw a bot's avatar from its persona. A bot can do it too:
-  ask the dispatcher to give the team new avatars and describe the look, or point it at an image file. A bot's
-  drawing runs in the background, so it goes on answering you: a ring turns around the avatar while the picture is
-  drawn, the new one shows when it is ready, and the bot hears that it is ready (or why it failed) and tells you. A restart of
-  Harness drops a drawing under way.
+- **Avatars** support initials, custom colors and local image uploads.
 - **Logos**: each app in the gallery shows its vendor's own logo (the App Store icon where there is an app,
   otherwise the logo from the vendor's site or repository). The logos are their owners' trademarks and
   only identify each service.
@@ -921,19 +912,6 @@ and the team takes it:
 the accessibility tree. Click **Install now** on its card under **Apps**, then grant **DeepSeek Harness** Accessibility
 permission and restart it.
 
-## Images
-
-[Images](https://github.com/kadaliao/dsh-images) (`@kadaliao/dsh-images`) gives the bots a `generate_image`
-tool, on your provider's image model: pictures, posters, GIFs, and the bots' AI avatars. It is featured in the
-gallery beside Open Computer Use. It is a Harness plugin rather than an MCP server, so one install serves every
-bot: click **Install now** on its card and Harness's plugin manager installs it from npm (a card that says
-**Turned off** switches it back on instead). Then open the **Images** panel in the sidebar and choose the image
-model under **Settings**. Harness may pick a release a little older than the newest when the newest is only
-hours old; Images then offers the update itself.
-
-Every bot can draw once it is installed, except a dispatcher that only hands out work. **Abilities** on a bot's
-Profile page turns **Image generation** off for that bot; **Add** on the card under **Add a new app** on its
-Connections tab turns it back on.
 
 ## What it stores and sends
 
@@ -969,7 +947,7 @@ Connections tab turns it back on.
   address and token per run. Bots itself keeps only the session id of each conversation, in `cli-sessions.json`.
 - Nothing leaves your machine except through the bots' own conversations (your configured model), the
   memory passes (a run's or a task's transcript and the bot's notes, to the bot's model or the memory model), the
-  LiteLLM price list (downloaded from GitHub weekly), the apps you connect, the image model when you generate an avatar, GitHub when you import skills, and the
+  LiteLLM price list (downloaded from GitHub weekly), the apps you connect, GitHub when you import skills, and the
   Feishu / Lark, Telegram, Slack or Discord API when you connect a chat app (the bots' replies to paired
   people, typing indicators, and the one-line note to strangers; Feishu is also asked for the messages a paired
   person's message replies to, the topic it is in, or the chat history they forwarded to the bot; those may be other
@@ -1003,22 +981,7 @@ Without Discover, paste the package name into the plugin manager:
 
 For the latest unreleased code, use the Git spec `git+https://github.com/kadaliao/dsh-bots.git#main` instead.
 
-Refresh the page once after installing. For pictures and AI avatars, install [Images](#images) too: one click
-on its card under **Apps**.
-
-## Updates
-
-The plugin checks whether a newer version of itself is out once when Harness starts (or the window
-reloads), and again each time you open the Bots panel; opening it again within a minute reuses the
-answer, and nothing checks in the background. The check goes through Harness's own plugin manager, the
-same check as the Versions section in **Plugins**, and asks the npm registry only about this package.
-A newer version shows as **Update** at the right end of Bots's row in the left sidebar (a dot on its
-icon while the sidebar is folded; the same spot says when an update is running or has failed), and as
-a bar across the top of the panel. **Update** has Harness install it, after checking that it works
-with your Harness; if the install fails, the version you had is put back. While it updates, the panel
-closes, and it opens again once the new version is in. **Later** hides the reminder for a day, **Skip
-this version** until the next one. Copies installed from a folder or from Git are not checked.
-
+Refresh the page after installing. Manage updates through Harness or your local installation source.
 What each version changed, and what to do after upgrading, is in the [changelog](https://github.com/kadaliao/dsh-bots/blob/main/CHANGELOG.en.md).
 
 ## Limits

@@ -23,7 +23,6 @@ Map<String, Object?> sampleCatalog() => {
       ],
       'defaultModel': {'provider': 'deepseek', 'model': 'deepseek-v4'},
       'skills': [],
-      'imageGen': false,
       'zone': 'Asia/Shanghai',
       'routerDeny': ['web_search', 'web_fetch', 'bash'],
       'teamDeny': ['agent'],

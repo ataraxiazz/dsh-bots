@@ -178,7 +178,7 @@ class _BotProfilePageState extends ConsumerState<BotProfilePage> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Column(children: [
             GestureDetector(
-              onTap: () => unawaited(showAvatarSheet(context, ref, p, bot, catalog)),
+              onTap: () => unawaited(showAvatarSheet(context, ref, p, bot)),
               child: Stack(children: [
                 BotAvatarView(bot: bot, api: api, size: 84),
                 Positioned(
@@ -187,7 +187,7 @@ class _BotProfilePageState extends ConsumerState<BotProfilePage> {
                   child: Container(
                     padding: const EdgeInsets.all(5),
                     decoration: BoxDecoration(color: cs.surfaceContainerLowest, shape: BoxShape.circle, border: Border.all(color: cs.outlineVariant)),
-                    child: bot.avatarPending ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.edit_rounded, size: 14, color: cs.onSurfaceVariant),
+                    child: Icon(Icons.edit_rounded, size: 14, color: cs.onSurfaceVariant),
                   ),
                 ),
               ]),
@@ -203,7 +203,6 @@ class _BotProfilePageState extends ConsumerState<BotProfilePage> {
               ].join(' · '),
               style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
             ),
-            if (bot.avatarPending) Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.avatarDrawing, style: TextStyle(fontSize: 12.5, color: cs.primary))),
           ]),
         ),
         GroupHeader(l.secIdentity),
@@ -298,8 +297,8 @@ class _Dot extends StatelessWidget {
 
 // --- the avatar ---------------------------------------------------------------------------
 
-/// What a tap on the avatar offers: a picture from the phone, one drawn by AI, letters, a colour.
-Future<void> showAvatarSheet(BuildContext context, WidgetRef ref, BotProfile p, Bot bot, Catalog? catalog) async {
+/// What a tap on the avatar offers: a picture from the phone, letters, a colour.
+Future<void> showAvatarSheet(BuildContext context, WidgetRef ref, BotProfile p, Bot bot) async {
   final l = AppLocalizations.of(context);
   final picked = await showModalBottomSheet<String>(
     context: context,
@@ -307,13 +306,6 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref, BotProfile p, 
     builder: (sheet) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(l.avatarFromPhotos), onTap: () => Navigator.pop(sheet, 'photo')),
-        ListTile(
-          leading: const Icon(Icons.auto_awesome_outlined),
-          title: Text(l.avatarGenerate),
-          subtitle: catalog?.imageGen == true ? null : Text(l.imageGenMissing),
-          enabled: catalog?.imageGen == true,
-          onTap: () => Navigator.pop(sheet, 'ai'),
-        ),
         ListTile(leading: const Icon(Icons.text_fields_rounded), title: Text(l.avatarLetters), onTap: () => Navigator.pop(sheet, 'letters')),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -351,13 +343,6 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref, BotProfile p, 
     final type = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
     final (_, why) = await notifier.post('avatar', {'id': p.id, 'dataUrl': 'data:$type;base64,${base64Encode(bytes)}'}, timeout: const Duration(seconds: 60));
     if (context.mounted) sayDone(context, why, l.avatarSaved);
-  } else if (picked == 'ai') {
-    final style = await editText(context, title: l.avatarGenerate, initial: '', hint: l.generateStylePlaceholder, help: l.generateStyleHint, allowEmpty: true);
-    if (style == null && !context.mounted) return;
-    if (!context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(l.generatingAvatar)));
-    final (_, why) = await notifier.post('avatar/generate', {'id': p.id, if ((style ?? '').trim().isNotEmpty) 'style': style!.trim()}, timeout: const Duration(seconds: 150));
-    if (context.mounted) sayDone(context, why == null ? null : l.avatarGenFailed(why.isEmpty ? l.actionFailed : why), l.avatarGenerated);
   } else if (picked == 'letters') {
     final v = await editText(context, title: l.avatarLetters, initial: bot.avatar.text, help: l.avatarLettersHint(bot.initials.isNotEmpty ? bot.initials : '–'), maxLength: 2, allowEmpty: true);
     if (v == null || !context.mounted) return;

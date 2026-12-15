@@ -96,7 +96,6 @@ class Bot {
     this.lead = false,
     this.status = 'idle',
     this.activity,
-    this.avatarPending = false,
     this.asking = 0,
     this.initials = '',
     this.sessionId = '',
@@ -117,7 +116,6 @@ class Bot {
   /// `idle`, `running` or `offline`.
   final String status;
   final Activity? activity;
-  final bool avatarPending;
 
   /// Questions waiting in its home.
   final int asking;
@@ -133,11 +131,11 @@ class Bot {
 
   bool get running => status == 'running' || activity != null;
 
-  Bot withLive(LiveBot live) => _copy(status: live.status, activity: live.activity, avatarPending: live.avatarPending, keepActivity: false);
+  Bot withLive(LiveBot live) => _copy(status: live.status, activity: live.activity, keepActivity: false);
 
   Bot asDispatcher() => _copy(isDispatcher: true);
 
-  Bot _copy({bool? isDispatcher, String? status, Activity? activity, bool? avatarPending, bool keepActivity = true}) => Bot(
+  Bot _copy({bool? isDispatcher, String? status, Activity? activity, bool keepActivity = true}) => Bot(
         id: id,
         name: name,
         handle: handle,
@@ -148,7 +146,6 @@ class Bot {
         lead: lead,
         status: status ?? this.status,
         activity: keepActivity ? this.activity : activity,
-        avatarPending: avatarPending ?? this.avatarPending,
         asking: asking,
         initials: initials,
         sessionId: sessionId,
@@ -171,7 +168,6 @@ class Bot {
       lead: m['lead'] == true,
       status: status.isEmpty ? 'idle' : status,
       activity: Activity.parse(m['activity']),
-      avatarPending: m['avatarPending'] == true,
       asking: _int(m['asking']),
       initials: _str(m['initials']),
       sessionId: _str(m['sessionId']),
@@ -310,7 +306,7 @@ class BotsState {
   }
 
   /// Whether anything runs now, so the live part is worth polling.
-  bool get busy => tasksRunning > 0 || bots.any((b) => b.running || b.avatarPending);
+  bool get busy => tasksRunning > 0 || bots.any((b) => b.running);
 
   /// The freshest of a bot's task conversations running now (the panel's `botTaskActivity`), or null.
   TaskLive? taskWorkOf(String botId) {
@@ -404,11 +400,10 @@ class BotWork {
 }
 
 class LiveBot {
-  const LiveBot({required this.status, this.activity, this.avatarPending = false});
+  const LiveBot({required this.status, this.activity});
 
   final String status;
   final Activity? activity;
-  final bool avatarPending;
 
   bool get running => status == 'running' || activity != null;
 }
@@ -429,7 +424,7 @@ class LiveSnapshot {
   /// The Host's clock when it answered (ms).
   final int at;
 
-  bool get busy => tasks.isNotEmpty || bots.values.any((b) => b.running || b.avatarPending);
+  bool get busy => tasks.isNotEmpty || bots.values.any((b) => b.running);
 
   static LiveSnapshot? parse(Object? v) {
     final m = _map(v);
@@ -438,7 +433,7 @@ class LiveSnapshot {
     _map(m['bots']).forEach((id, x) {
       final b = _map(x);
       final status = _str(b['status']);
-      bots[id] = LiveBot(status: status.isEmpty ? 'idle' : status, activity: Activity.parse(b['activity']), avatarPending: b['avatarPending'] == true);
+      bots[id] = LiveBot(status: status.isEmpty ? 'idle' : status, activity: Activity.parse(b['activity']));
     });
     return LiveSnapshot(
       bots: bots,
@@ -465,13 +460,12 @@ class LiveSnapshot {
   }
 
   /// Whether going from [before] to this ends something the full state shows (as the panel checks): a bot started or
-  /// stopped, a task stopped running, an avatar finished drawing.
+  /// stopped, a task stopped running.
   bool endsSomethingOf(LiveSnapshot before) {
     for (final e in bots.entries) {
       final was = before.bots[e.key];
       if (was == null) continue;
       if ((was.status == 'running') != (e.value.status == 'running')) return true;
-      if (was.avatarPending && !e.value.avatarPending) return true;
     }
     return before.tasks.keys.any((id) => !tasks.containsKey(id));
   }

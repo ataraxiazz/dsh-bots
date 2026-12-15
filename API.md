@@ -53,9 +53,8 @@ itself ([Abilities and tool limits](#abilities-and-tool-limits)).
 | Method | Path | Body / query | Answer |
 |---|---|---|---|
 | GET | `state` | – | `State` |
-| GET | `activity` | – | `{ ok, at, bots: { [botId]: { status, activity?, avatarPending? } }, taskActivity, answering }`: the live part of `state`, cheap to poll; the panel polls it every 1.5 s while anything runs. `answering` (Bots 0.24): `{ [botId]: [rootId, …] }`, the panel threads each bot is answering in now, by their first message's id |
+| GET | `activity` | – | `{ ok, at, bots: { [botId]: { status, activity? } }, taskActivity, answering }`: the live part of `state`, cheap to poll; the panel polls it every 1.5 s while anything runs. `answering` (Bots 0.24): `{ [botId]: [rootId, …] }`, the panel threads each bot is answering in now, by their first message's id |
 | GET | `catalog` | – | `Catalog` |
-| GET | `unfurl` | `?url=` | a link preview: `{ ok: true, kind: 'youtube' \| 'x' \| 'x-profile' \| 'page' \| 'image', url, … }` or `{ ok: false, url, reason }`. YouTube: the video id with oEmbed's title and channel; X posts and profiles through the public fxtwitter API; anything else: the page's OpenGraph / Twitter-card meta, `<title>` and icon. Pages are fetched only from public addresses (no loopback, LAN, link-local or cloud metadata, however the address is written: IPv4-mapped and NAT64 IPv6 count as the IPv4 address inside, and only global unicast IPv6 is public; checked on every redirect and again on the address the connection uses; behind a fake-IP proxy, an address in 198.18.0.0/15, only over HTTPS, a plain-HTTP link or redirect being upgraded), with a size and time cap; results are cached in memory |
 
 ```ts
 State = {
@@ -63,7 +62,6 @@ State = {
     initials: string,                           // an initials avatar's letters, as the panel derives them (Bots 0.24)
     status?: 'idle' | 'running' | 'offline',   // live, from the agent registry
     activity?: Activity,                        // its home Session runs now
-    avatarPending?: true,                       // a picture is being drawn for it
     appIssues: { [appId]: string },             // why an app it is connected to cannot start (a required key is empty, say)
     channels: { [appId]: ChannelView },         // see Chat channels
     topic: { startedAt, lastActiveAt, tasks, context /* prompt tokens of the last call */ } | null,
@@ -115,15 +113,10 @@ Catalog = {
   templates: AppEntry[], categories: { id, en, zh }[],          // see Apps
   abilities: Ability[],                                         // see Abilities and tool limits
   skillSources: { id, repo, path, name, description }[],        // [{id: 'anthropics', repo: 'anthropics/skills', path: 'skills', …}]
-  magpie: { root } | null,                                      // Magpie's skill library on this machine
-  imageGen: boolean,                                            // the Images plugin's generate_image is available
   tools: { name, description }[],                               // every tool a conversation has before Bots limits it
   models: ModelRow[], defaultModel: { provider, model } | null, // see Models
   skills: { name, description }[],                              // installed Harness skills
   ocu: { installed: boolean, path },                            // Open Computer Use
-  images: { id, package, ability, tool, name, description, category, icon, color, runtime: 'plugin', homepage, featured,
-            installed, enabled, ready, version, canInstall },   // the Images plugin, featured beside it: in this Harness,
-                                                                // switched on, its tool there to call; canInstall: Harness's plugin manager is at hand
   mcp: boolean,                                                 // Harness has an MCP client
   routerDeny: string[],                                         // what router mode denies the dispatcher's home
   teamDeny: string[],                                           // denied to the dispatcher while the team has more than one bot
@@ -188,24 +181,9 @@ as initials.
 |---|---|---|---|
 | POST | `avatar` | `{ id, dataUrl }` (PNG, JPEG, WebP or GIF, ≤ 2 MB) | `{ ok, bot }` |
 | GET | `avatar/<id>` | – | the image bytes |
-| POST | `avatar/generate` | `{ id, style? }` | `{ ok, bot }`: a picture drawn with the Images plugin (`generate_image`); takes 10–90 s |
 | POST | `avatar/clear` | `{ id }` | `{ ok, bot }`: back to initials |
 
-The tools manage avatars too: `bot_create` and `bot_update` take `avatar_prompt` (a picture drawn by the Images plugin
-from that description; without the plugin the result says so at once and the rest of the change still applies) and
-`avatar_file` (an absolute path to a PNG, JPEG, WebP or GIF of at most 2 MB); `bot_update` also takes `avatar_clear:
-true`. Called from a bot's home or task Session (or a helper of one), a drawing runs in the background: the call
-returns at once, and when the drawing ends that conversation gets one note, steered (an idle home starts a turn;
-several notes arriving together are one step), with the message id `bots:avatar:<job>` and source `{ kind:
-'agent-message', form: 'relay' }`: `[Avatar ready] The new avatar of @x (Name) is ready…`, `[Avatar failed] The
-picture for @x could not be drawn: <reason>. Its avatar is unchanged.`, or `[Avatar dropped] …` when another
-conversation or the panel changed that avatar meanwhile. A home's turn takes the note like a report: the chats of the
-turn that asked are its Threads, so the answer to the person goes there. A task Session gets it like any message for
-its task (not after the task ended). Only the latest drawing asked for a bot counts: a newer one, a picture file,
-`avatar_clear`, new letters or colour, a panel upload or clear replaces it (one replaced from the same conversation
-sends nothing). Drawings are kept in memory only: a restart drops them without a note. From a conversation of no bot,
-and through `avatar/generate`, the call waits for the picture; while any drawing runs, `state.bots[].avatarPending` is
-`true`.
+`bot_create` and `bot_update` accept `avatar_file` (an absolute path to a PNG, JPEG, WebP or GIF of at most 2 MB). Use `avatar_clear: true` on `bot_update` to restore initials.
 
 ## Teams
 
@@ -306,12 +284,12 @@ hired changes; a persona, bio or scheduled task you edited stays as it is.
 ## Skills
 
 ```ts
-Skill = { id, name, source: 'own' | 'dsh' | 'import', description, content, enabled, dir?, origin?, linked?: true, from?: 'magpie' }
+Skill = { id, name, source: 'own' | 'dsh' | 'import', description, content, enabled, dir?, origin?, linked?: true }
 ```
 - `dsh`: an installed Harness skill referenced by name (content not stored; it stays up to date). Add one with `save`
   and `{ name, source: 'dsh', enabled: true }` in `skills`.
 - `import`: copied from GitHub with its files (`origin`: the GitHub URL), or linked from a local folder (`linked`,
-  `dir` = the folder; nothing is copied; `from: 'magpie'` for a folder in Magpie's library).
+  `dir` = the folder; nothing is copied).
 - `own`: written by hand or by the bot itself.
 
 A bot keeps at most 200 skills, 50 of them on at once; past that, added skills are switched off. Names are unique
@@ -321,15 +299,10 @@ within a bot.
 |---|---|---|---|
 | GET | `skills/library` | – | `{ skills: { name, description, source }[] /* installed Harness skills */, sources: SKILL_SOURCES }` |
 | POST | `skills/github` | `{ repo }` (`owner/repo[/path]` or a GitHub URL) | `{ ok, owner, repo, ref, skills: { name, description, path, files }[] }` |
-| GET | `skills/local` | – | `{ places: { path, label, magpie?: true }[] }`: skill folders of other agents found on this machine, Magpie's library first |
+| GET | `skills/local` | – | `{ places: { path, label }[] }`: skill folders of other agents found on this machine |
 | POST | `skills/local` | `{ path }` (a skill folder or a folder of them; `~` allowed) | `{ ok, root, skills: { name, description, path, files }[], truncated }` |
-| GET | `skills/magpie` | – | `{ ok, root, skills: { name, description, path, files, agents: string[] /* Magpie's agent ids it gives the skill to, from its library.json */ }[], truncated }`, or `{ ok: false, reason }` with no library |
 | POST | `skills/import` | `{ botId, items: ({ repo, ref?, path } \| { url } \| { local })[] }` | `{ ok, bot, added: string[], updated: string[] /* same name, same origin: replaced in place */, off: string[] /* added switched off */, skipped: { name, reason: 'exists' \| 'full' }[], failed }` |
 | POST | `skills/write` | `{ botId, text }` | `{ ok, sessionId }`: asks the bot to write the skill itself (with skill-creator) and save it |
-
-`catalog.magpie` is Magpie's skill library, `<its files>/library/skills`, looked for in `~/.config/magpie` (where its
-app keeps its files) and then `$XDG_CONFIG_HOME/magpie` (its command line's). A Magpie skill is imported as
-`{ local: path }`.
 
 ## Abilities and tool limits
 
@@ -395,7 +368,6 @@ before is kept as `bots.json.bak-0.22`, and each bot's `apps` as it was moved st
 | POST | `apps/delete` | `{ id }` | `{ ok }`; every bot connected to it is disconnected first |
 | POST | `apps/connect` | `{ botId, appId, on?: false }` | `{ ok, bot }`; `on: false` disconnects. Refused with `code: 'taken'` (and the `botId` that has it) for a chat app connected to another bot, `code: 'full'` past 20 connections |
 | POST | `ocu/install` | `{}` | installs Open Computer Use (at most 5 minutes; `an install is already running` while one runs); bots already using the app start it again. `catalog.ocu` says whether it is installed and where |
-| POST | `images/install` | `{}` | installs the Images plugin (`@kadaliao/dsh-images`) through Harness's plugin manager, or switches it on when it is installed and off (at most 5 minutes; `an install is already running` while one runs) → `{ ok, application: 'applied' \| 'restart-required', version, images }` (`images` as in `catalog.images`; `restart-required`: it loads when Harness starts again), or `{ ok: false, reason }` |
 
 ## Models
 
@@ -678,7 +650,7 @@ ends, then injected, so it is never the newest input of a step.
 Ids in use: `bots:panel:<id>` (a panel message), `bots:panel:<id>:<ticketId>` (one that went to a task),
 `bots:chat:<appKey>:<chatId>:<messageId>`, `bots:dm:<uuid>`, `bots:report:<ticket>:<index>:<at>`,
 `bots:failed:<ticket>:<at>`, `bots:stalled:<ticket>:<at>`, `bots:shown:<ticket>:<index>:<at>`,
-`bots:followup:…`, `bots:ended:<ticket>:<at>`, `bots:remind:…`, `bots:board:<ticket>`, `bots:avatar:<job>`.
+`bots:followup:…`, `bots:ended:<ticket>:<at>`, `bots:remind:…`, `bots:board:<ticket>`.
 
 ### The dispatcher's notes
 
@@ -1114,14 +1086,14 @@ handle, avatar, role }`).
   `@forge — Forge [idle in its own conversation, 2 open tasks: 1 running, 1 idle for 12 min]: Engineer`.
   A task that is `queued`, `stalled`, or whose last report is an unanswered `question` or `blocked` is counted as that
   unless it is running.
-- `bot_create { name, handle?, bio?, persona?, initials?, color?, avatar_prompt?, avatar_file?, skills?, team?, model?, capabilities? }` —
+- `bot_create { name, handle?, bio?, persona?, initials?, color?, avatar_file?, skills?, team?, model?, capabilities? }` —
   `skills: { name, description?, content? }[]`; `team`: an id or name, as `bot_list` shows them.
   `model` takes `provider::model` using the IDs of one entry in `GET catalog`'s `models` list. Omit it to inherit the Harness default.
   `capabilities` lists the built-in ability groups to enable (`web`, `files`, `code`, `office`, `images`, `delegate`, `schedule`, `ask`, `deliver`, `plugins`).
   Omit it for the usual defaults, or pass `[]` to turn off every built-in group. Tools outside these groups keep their usual settings, and dispatcher restrictions still apply.
   Both fields are validated before creation. For example, if the model is in your catalog, pass
   `{"name": "Researcher", "model": "magpie::auto/deepseek-flash", "capabilities": ["web", "files"]}`.
-- `bot_update { bot, name?, bio?, persona?, initials?, color?, avatar_prompt?, avatar_file?, avatar_clear?,
+- `bot_update { bot, name?, bio?, persona?, initials?, color?, avatar_file?, avatar_clear?,
   add_skills?, remove_skills?, make_dispatcher?, team?, lead? }` — only the fields given change; `team: 'none'` takes
   it out of its team; `lead` only for a bot of a team, never `true` for the dispatcher. Skills past the 50 on at once are
   added switched off.

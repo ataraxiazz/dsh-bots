@@ -245,8 +245,7 @@ final busProvider = Provider<StreamController<BusEvent>>((ref) {
 
 /// The bots of the computer in use, kept fresh. With the event stream (Bots 0.24): `activity` as it changes, `state`
 /// fetched when its stamp changes, each message told to the screens. Without it, as the panel polls: `state` every
-/// 5 s, `activity` every 1.5 s while something runs, and `state` again when a bot starts or stops, a task stops or an
-/// avatar is drawn.
+/// 5 s, `activity` every 1.5 s while something runs, and `state` again when a bot starts or stops or a task stops.
 class BotsView {
   const BotsView({this.state, this.live, this.mode = LiveMode.connecting, this.skew = 0, this.answering});
 
@@ -477,7 +476,7 @@ class BotsNotifier extends Notifier<BotsView> {
   Future<String?> act(String path, Map<String, Object?> body) async => (await post(path, body)).$2;
 
   /// POSTs [path] on the link in use and gives its answer too: (the answer, null) when it went through, else (what came
-  /// back, why not; empty when the Host gave no reason). [timeout] for a slow one (hiring a team, drawing an avatar).
+  /// back, why not; empty when the Host gave no reason). [timeout] for a slow one (hiring a team).
   /// The state is read again after one that went through.
   Future<(Map<String, Object?>, String?)> post(String path, Map<String, Object?> body, {Duration? timeout}) async {
     final link = _for;
@@ -497,7 +496,7 @@ class BotsNotifier extends Notifier<BotsView> {
 
   static LiveSnapshot? _liveOf(BotsState? s) => s == null
       ? null
-      : LiveSnapshot(bots: {for (final b in s.bots) b.id: LiveBot(status: b.status, activity: b.activity, avatarPending: b.avatarPending)}, tasks: s.taskLive, at: s.at);
+      : LiveSnapshot(bots: {for (final b in s.bots) b.id: LiveBot(status: b.status, activity: b.activity)}, tasks: s.taskLive, at: s.at);
 }
 
 final botsProvider = NotifierProvider<BotsNotifier, BotsView>(BotsNotifier.new);

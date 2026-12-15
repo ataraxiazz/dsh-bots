@@ -590,12 +590,6 @@ abstract class AppLocalizations {
   /// **'No bots yet.'**
   String get noBots;
 
-  /// No description provided for @avatarDrawing.
-  ///
-  /// In en, this message translates to:
-  /// **'Drawing a new avatar…'**
-  String get avatarDrawing;
-
   /// No description provided for @botsVersion.
   ///
   /// In en, this message translates to:
@@ -3182,24 +3176,6 @@ abstract class AppLocalizations {
   /// **'Choose a photo'**
   String get avatarFromPhotos;
 
-  /// No description provided for @avatarGenerate.
-  ///
-  /// In en, this message translates to:
-  /// **'Draw with AI'**
-  String get avatarGenerate;
-
-  /// No description provided for @avatarGenerated.
-  ///
-  /// In en, this message translates to:
-  /// **'New avatar drawn.'**
-  String get avatarGenerated;
-
-  /// No description provided for @avatarGenFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not generate the avatar: {reason}'**
-  String avatarGenFailed(String reason);
-
   /// No description provided for @avatarLetters.
   ///
   /// In en, this message translates to:
@@ -3908,24 +3884,6 @@ abstract class AppLocalizations {
   /// **'{n, plural, =1{1 skill} other{{n} skills}}'**
   String foundSkills(int n);
 
-  /// No description provided for @generateStyleHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Optional style notes — the picture is drawn from the bot’s name, bio and persona.'**
-  String get generateStyleHint;
-
-  /// No description provided for @generateStylePlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'e.g. watercolour fox, flat icon, pixel art'**
-  String get generateStylePlaceholder;
-
-  /// No description provided for @generatingAvatar.
-  ///
-  /// In en, this message translates to:
-  /// **'Generating… (up to a minute)'**
-  String get generatingAvatar;
-
   /// No description provided for @getKey.
   ///
   /// In en, this message translates to:
@@ -4033,12 +3991,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{n} h'**
   String hoursN(String n);
-
-  /// No description provided for @imageGenMissing.
-  ///
-  /// In en, this message translates to:
-  /// **'Install the Images plugin to generate avatars with AI (one click under Apps → Featured).'**
-  String get imageGenMissing;
 
   /// No description provided for @importAction.
   ///

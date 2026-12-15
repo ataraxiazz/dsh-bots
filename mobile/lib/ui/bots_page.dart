@@ -114,9 +114,7 @@ class BotTile extends StatelessWidget {
             ? l.threadRunning
             : running
                 ? l.statusRunning
-                : bot.avatarPending
-                    ? l.avatarDrawing
-                    : (bot.bio.isNotEmpty ? bot.bio : statusText);
+                : (bot.bio.isNotEmpty ? bot.bio : statusText);
     final lineStyle = TextStyle(fontSize: 13.5, color: running ? scheme.primary : scheme.onSurfaceVariant);
     return ListTile(
       onTap: () => openChat(context, bot.id),

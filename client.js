@@ -22,15 +22,13 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'bots';
     /** The Bots this page is (package.json): the Host says which one it runs, and a stale Host is pointed out. */
     const BOTS_VERSION = '0.25.5';
-    /** The version and GitHub link at the foot of the rail, from the shared update block once apply(ctx) has run. */
-    let About = null;
     /** What the page can ask of Harness for a file card (`canPreview`, `previewFile`), once apply(ctx) has run. */
     let hostEnv = null;
     /** How close to a new topic Harness closing the panel counts as caused by it (it archived the conversation behind). */
     const ROTATE_WINDOW_MS = 3000;
     const R = '/__dsh_bots/';
     const STATE_POLL_MS = 5000;
-    /** While a bot works (or a picture is being drawn), its live status is polled this often (`activity`, a small answer). */
+    /** While a bot works, its live status is polled this often (`activity`, a small answer). */
     const LIVE_POLL_MS = 1500;
     const CHAT_POLL_MS = 3000;
     const SCHEDULE_POLL_MS = 10000;
@@ -207,11 +205,11 @@ window.__ModuleLoader__.load({
       }
     };
     const onFocus = () => void refreshState();
-    /** Whether anything runs now: a bot at work, a task's conversation, a picture being drawn. */
+    /** Whether anything runs now: a bot at work, a task's conversation. */
     function busyNow() {
       const fresh = store.live && store.liveAt > store.stateAt;
-      if (fresh) return Object.values(store.live.bots ?? {}).some((b) => b?.status === 'running' || b?.activity || b?.avatarPending) || Object.keys(store.live.taskActivity ?? {}).length > 0;
-      return botsOf().some((b) => b.status === 'running' || b.activity || b.avatarPending) || Object.keys(store.state?.taskActivity ?? {}).length > 0;
+      if (fresh) return Object.values(store.live.bots ?? {}).some((b) => b?.status === 'running' || b?.activity) || Object.keys(store.live.taskActivity ?? {}).length > 0;
+      return botsOf().some((b) => b.status === 'running' || b.activity) || Object.keys(store.state?.taskActivity ?? {}).length > 0;
     }
     /** What runs now, polled quickly while something does; a bot that stopped or a task that finished brings the whole state. */
     function refreshLive() {
@@ -229,7 +227,7 @@ window.__ModuleLoader__.load({
           store.live = r;
           store.liveAt = Date.now();
           if (Number.isFinite(r.at)) store.skew = r.at - Date.now();
-          const ended = Object.entries(r.bots).some(([id, x]) => before.bots[id] && (before.bots[id].status === 'running') !== (x?.status === 'running')) || before.tasks.some((id) => !r.taskActivity?.[id]) || Object.entries(r.bots).some(([id, x]) => before.bots[id]?.avatarPending && !x?.avatarPending);
+          const ended = Object.entries(r.bots).some(([id, x]) => before.bots[id] && (before.bots[id].status === 'running') !== (x?.status === 'running')) || before.tasks.some((id) => !r.taskActivity?.[id]);
           notify();
           if (ended) void refreshState();
         })
@@ -370,11 +368,11 @@ window.__ModuleLoader__.load({
     const botById = (id) => botsOf().find((b) => b.id === id) ?? null;
     /** Whether the quick poll is newer than the state. */
     const liveFresh = () => Boolean(store.live) && store.liveAt > store.stateAt;
-    /** A bot's live fields: `{status, activity, avatarPending}` from whichever of the state and the quick poll is newer. */
+    /** A bot's live fields: `{status, activity}` from whichever of the state and the quick poll is newer. */
     function liveBot(bot) {
       const x = liveFresh() ? store.live.bots?.[bot?.id] : null;
-      if (x) return { status: x.status ?? bot.status, activity: x.activity ?? null, avatarPending: x.avatarPending === true };
-      return { status: bot?.status, activity: bot?.activity ?? null, avatarPending: bot?.avatarPending === true };
+      if (x) return { status: x.status ?? bot.status, activity: x.activity ?? null };
+      return { status: bot?.status, activity: bot?.activity ?? null };
     }
     /** Task id → what its conversation does now (with `botId`, `title`), from the newer of the state and the quick poll. */
     function liveTasks() {
@@ -783,19 +781,6 @@ select.dshb-input{padding-right:6px}
 .dshb-mdf a{color:${C.label};text-decoration:none}
 .dshb-mdf a:hover{text-decoration:underline}
 .dshb-mdf-table{overflow-x:auto;margin:0 0 8px}
-.dshb-lc{display:flex;width:100%;max-width:480px;min-width:0;border:1px solid ${C.border1};border-radius:14px;background:${C.layer1};color:${C.primary};text-decoration:none;overflow:hidden;box-sizing:border-box;transition:border-color .15s,background .15s}
-a.dshb-lc:hover{border-color:${C.border};background:${C.layer2}}
-.dshb-lc a{color:inherit}
-.dshb-lc-loading{flex-direction:column;gap:7px;padding:11px 13px}
-.dshb-lc-slim{align-items:center;gap:7px;padding:8px 11px;font-size:${SMALL};border-radius:10px}
-.dshb-lc-image{max-width:360px;background:${C.layer2}}
-.dshb-lc-site{display:flex;align-items:center;gap:6px;font-size:${TINY};color:${C.muted};min-width:0}
-.dshb-lc-title{font-weight:650;font-size:${SMALL};line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.dshb-lc-desc{font-size:${TINY};color:${C.muted};line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.dshb-skel{height:10px;border-radius:5px;background:${C.layer3};animation:dshb-blink 1.4s infinite}
-.dshb-play{position:absolute;inset:0;border:none;padding:0;margin:0;cursor:pointer;background:#000;display:block;width:100%;height:100%}
-.dshb-play-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:inline-flex;filter:drop-shadow(0 2px 6px rgba(0,0,0,.45));transition:transform .15s}
-.dshb-play:hover .dshb-play-btn{transform:translate(-50%,-50%) scale(1.08)}
 .dshb-act-code{font-family:var(--dsh-code-font, ui-monospace, SFMono-Regular, Menlo, monospace);font-size:.9em;padding:1px 5px;border-radius:5px;background:${C.layer3}}
 .dshb-act-detail{font-weight:600}
 .dshb-live{min-width:0}
@@ -811,7 +796,6 @@ a.dshb-lc:hover{border-color:${C.border};background:${C.layer2}}
 .dshb-livechip .dshb-act-code{background:none;padding:0;font-size:1em}
 .dshb-livechip .dshb-live-time{color:inherit;opacity:.75}
 .dshb-avring{position:absolute;inset:-3px;border-radius:50%;pointer-events:none}
-.dshb-avring-pending{inset:-4px;corner-shape:round;border:2px solid ${tint(C.label, 14)};border-top-color:${C.label};border-right-color:${C.label};animation:dshb-spin 1.2s linear infinite}
 .dshb-avring-working{box-shadow:0 0 0 0 ${tint(C.ok, 50)};animation:dshb-breathe 1.8s ease-out infinite}
 .dshb-traffic{display:flex;flex-direction:column;gap:1px;margin:4px 0 6px 40px;padding:1px 0 1px 6px;border-left:2px solid ${C.border1};min-width:0}
 .dshb-traffic[data-level=short]{gap:4px}
@@ -997,10 +981,10 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 
     /** A circle: initials on a colour, or the uploaded / generated picture. */
     /**
-     * A circle: initials on a colour, or the uploaded / generated picture. `pending`: a new picture is
-     * being drawn (a turning arc); `working`: it works right now (a soft pulse).
+     * Initials on a colour or a stored picture.
+     * A soft pulse indicates ongoing work.
      */
-    function Avatar({ avatar, name, size = 32, status, title, ring, pending, working }) {
+    function Avatar({ avatar, name, size = 32, status, title, ring, working }) {
       const a = avatar && typeof avatar === 'object' ? avatar : { kind: 'initials', color: COLORS[0] };
       const color = str(a.color) || COLORS[0];
       const letters = avatarLetters(a, name);
@@ -1048,7 +1032,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           },
         },
         face,
-        pending ? h('span', { className: 'dshb-avring dshb-avring-pending', 'data-dsh-bots-avatar-pending': true, title: undefined }) : working ? h('span', { className: 'dshb-avring dshb-avring-working' }) : null,
+        working ? h('span', { className: 'dshb-avring dshb-avring-working' }) : null,
         status ? h(StatusDot, { status, size: dot, style: { position: 'absolute', right: -1, bottom: -1, boxShadow: `0 0 0 2px ${C.base}` } }) : null,
       );
     }
@@ -1425,7 +1409,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         return h(
           'button',
           { key: b.id, type: 'button', className: 'dshb-row', 'data-active': view === 'bot' && b.id === selected, 'data-dsh-bots-row': b.id, onClick: () => onSelect(b.id) },
-          h(Avatar, { avatar: b.avatar, name: b.name || b.handle, size: 36, status, pending: live.avatarPending, title: live.avatarPending ? t('avatarDrawing') : t(`status_${status}`) }),
+          h(Avatar, { avatar: b.avatar, name: b.name || b.handle, size: 36, status, title: t(`status_${status}`) }),
           h(
             'span',
             { style: { display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 } },
@@ -1578,7 +1562,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           h(NavTile, { icon: Icon.team(15), label: t('navTemplates'), hint: `${t('teamTemplates')} · ${t('teamTemplatesHint')}`, active: view === 'teams', attr: 'data-dsh-bots-teams-entry', onClick: onTeams }),
         ),
         // Which Bots this is, and its repository (the head above has no room).
-        About ? h('div', { 'data-dsh-bots-about': true, style: { display: 'flex', alignItems: 'center', padding: '0 16px 10px' } }, h(About)) : null,
       );
     }
 
@@ -1850,7 +1833,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             h(MessageImages, { t, images: imagesOf(m), max: 96 }),
             h(MessageFiles, { files: filesOf(m) }),
             h(DeliveredFiles, { t, files: deliveredOf(m), onPreview }),
-            h(LinkCards, { t, text: m.text }),
           ),
         );
       }
@@ -2000,7 +1982,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               )
             : null,
           state,
-          h('div', { style: { width: 'min(480px, 78%)', display: 'flex', justifyContent: 'flex-end' } }, h(LinkCards, { t, text: m.text, align: 'flex-end' })),
         );
       }
       // Where a reply went: its chat by name when the Host says which (`→ Telegram · Kada`), else the app.
@@ -2060,7 +2041,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 t('notSentChats', { chats: choices.map((k) => threadName(t, k, names)).join(t('listSep')) }),
               )
             : null,
-          h(LinkCards, { t, text: m.text }),
           worker && !grouped ? h('div', { 'data-dsh-bots-worker-task': ticketId }, h(TaskCard, { t, id: ticketId, botId: m.from })) : null,
         ),
       );
@@ -2090,29 +2070,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         ),
         long ? h('button', { type: 'button', className: 'dshb-link', style: { fontSize: TINY, alignSelf: 'flex-start', color: light ? 'inherit' : C.label, opacity: light ? 0.85 : 1 }, onClick: () => setOpen((v) => !v) }, open ? t('showLess') : t('showMore')) : null,
       );
-    }
-
-    /**
-     * Preview cards for the links in `text`: none when it lists more than MAX_CARDS links
-     * (a list of sources reads better as the links it already is), one large card for a
-     * single link, compact ones for two or three. Links that resolve to the same preview
-     * (two pages of one site sharing a title and picture) show it once.
-     */
-    function LinkCards({ t, text, align = 'flex-start' }) {
-      const all = linksIn(text);
-      const links = all.length > MAX_CARDS ? [] : all;
-      const cards = [useUnfurl(links[0] ?? ''), useUnfurl(links[1] ?? ''), useUnfurl(links[2] ?? '')];
-      if (!links.length) return null;
-      const seen = new Set();
-      const shown = links.filter((u, i) => {
-        const c = cards[i];
-        if (!c || !c.ok) return true;
-        const key = [c.kind, c.site || c.host || hostOf(u), c.title || '', c.image || ''].join('|');
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-      return h('div', { 'data-dsh-bots-cards': shown.length, style: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: align, width: '100%', minWidth: 0 } }, shown.map((u) => h(LinkCard, { key: u, t, url: u, compact: links.length > 1 })));
     }
 
     // --- Markdown -------------------------------------------------------------------------
@@ -2149,23 +2106,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
     }
 
     const URL_RE = /\bhttps?:\/\/[^\s<>()"'`\]]*[^\s<>()"'`\].,;:!?。，；：！？、）】》」』]/g;
-    /** Distinct http(s) links in `text`, in order, ignoring code. */
-    function linksIn(text) {
-      const plain = str(text).replace(/```[\s\S]*?(```|$)/g, ' ').replace(/`[^`\n]*`/g, ' ');
-      const out = [];
-      for (const m of plain.matchAll(URL_RE)) {
-        let u = m[0];
-        // A closing paren that belongs to the URL: wikipedia/Foo_(bar).
-        if (plain[m.index + u.length] === ')' && u.includes('(')) u += ')';
-        try {
-          const href = new URL(u).href;
-          if (!out.includes(href)) out.push(href);
-        } catch {
-          // Not a URL after all.
-        }
-      }
-      return out;
-    }
     const safeHref = (u) => {
       try {
         const p = new URL(u, 'http://x/').protocol;
@@ -2342,245 +2282,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       }
       flush();
       return blocks;
-    }
-
-    // --- link cards -----------------------------------------------------------------------
-
-    const MAX_CARDS = 3;
-    const unfurls = new Map();
-    /** The preview of `url` from the Host (`null` while it loads), shared and cached across cards. */
-    function useUnfurl(url) {
-      const [, bump] = useState(0);
-      useEffect(() => {
-        if (!url) return undefined;
-        let entry = unfurls.get(url);
-        // A failure is retried by a mount a minute later.
-        if (entry && entry.card && !entry.card.ok && Date.now() - entry.at > 60_000) entry = null;
-        if (!entry) {
-          entry = { card: null, at: 0, listeners: new Set() };
-          unfurls.set(url, entry);
-          Promise.resolve()
-            .then(() => getJson(`unfurl?url=${encodeURIComponent(url)}`))
-            .catch(() => null)
-            .then((card) => {
-              entry.card = card && typeof card === 'object' ? card : { ok: false, url, reason: 'unavailable' };
-              entry.at = Date.now();
-              for (const fn of entry.listeners) fn();
-            });
-        }
-        if (entry.card) return undefined;
-        const fn = () => bump((n) => n + 1);
-        entry.listeners.add(fn);
-        return () => entry.listeners.delete(fn);
-      }, [url]);
-      return url ? unfurls.get(url)?.card ?? null : null;
-    }
-
-    const hostOf = (u) => {
-      try {
-        return new URL(u).hostname.replace(/^www\./, '');
-      } catch {
-        return str(u);
-      }
-    };
-    const fmtCount = (n) => {
-      if (!Number.isFinite(n)) return '';
-      try {
-        return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-      } catch {
-        return String(n);
-      }
-    };
-    const fmtPostDate = (ms) => {
-      try {
-        return new Date(ms).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-      } catch {
-        return '';
-      }
-    };
-    const XGlyph = (s = 13) =>
-      h('svg', { width: s, height: s, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true', style: { flex: 'none' } }, h('path', { d: 'M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.47 21H2.4l7.17-8.2L2 3h6.33l4.37 5.78L17.75 3zm-1.08 16.17h1.7L7.4 4.73H5.58l11.09 14.44z' }));
-    const YtGlyph = (s = 14) =>
-      h('svg', { width: s, height: s, viewBox: '0 0 24 24', 'aria-hidden': 'true', style: { flex: 'none' } }, h('path', { fill: '#ff0033', d: 'M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12c0 1.6.2 3.3.5 4.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1c.3-1.5.5-3.2.5-4.8s-.2-3.3-.5-4.8z' }), h('path', { fill: '#fff', d: 'M9.75 15.5V8.5L15.8 12l-6.05 3.5z' }));
-
-    /** An image that removes itself when it fails to load. */
-    function Img({ src, alt = '', style, className }) {
-      const [bad, setBad] = useState(false);
-      if (!src || bad) return null;
-      return h('img', { src, alt, className, loading: 'lazy', referrerPolicy: 'no-referrer', draggable: false, onError: () => setBad(true), style });
-    }
-
-    /** One rich preview: a playable YouTube video, an X post or profile, or a page's OpenGraph card. */
-    function LinkCard({ t, url, compact = false }) {
-      const card = useUnfurl(url);
-      const host = hostOf(url);
-      if (!card) {
-        return h(
-          'div',
-          { className: 'dshb-lc dshb-lc-loading', 'data-dsh-bots-card': 'loading' },
-          h('div', { className: 'dshb-lc-site' }, h(Img, { src: `https://${host}/favicon.ico`, style: { width: 14, height: 14, borderRadius: 3 } }), host),
-          h('div', { className: 'dshb-skel', style: { width: '70%' } }),
-          h('div', { className: 'dshb-skel', style: { width: '45%' } }),
-        );
-      }
-      if (card.kind === 'youtube' && card.ok) return h(YouTubeCard, { t, card });
-      if ((card.kind === 'x' || card.kind === 'x-profile') && card.ok) return card.kind === 'x' ? h(XPostCard, { t, card }) : h(XProfileCard, { t, card });
-      if (card.kind === 'image' && card.ok) {
-        return h('a', { className: 'dshb-lc dshb-lc-image', href: card.url, target: '_blank', rel: 'noreferrer noopener', 'data-dsh-bots-card': 'image' }, h(Img, { src: card.image, alt: card.title, style: { display: 'block', maxWidth: '100%', maxHeight: 360 } }));
-      }
-      if (card.ok && card.kind === 'page') return h(PageCard, { card, compact });
-      // No preview: a slim link row still says where it goes.
-      return h(
-        'a',
-        { className: 'dshb-lc dshb-lc-slim', href: url, target: '_blank', rel: 'noreferrer noopener', title: card.reason || url, 'data-dsh-bots-card': 'link' },
-        card.kind === 'x' ? XGlyph(13) : h(Img, { src: `https://${host}/favicon.ico`, style: { width: 14, height: 14, borderRadius: 3, flex: 'none' } }),
-        h('span', { style: { fontWeight: 600, color: C.primary, flex: 'none' } }, host),
-        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: C.muted } }, url.replace(/^https?:\/\/(www\.)?/, '')),
-        h('span', { style: { color: C.faint, display: 'inline-flex', flex: 'none' } }, Icon.open(11)),
-      );
-    }
-
-    function PageCard({ card, compact = false }) {
-      const large = !compact && card.large && card.image;
-      const site = h(
-        'div',
-        { className: 'dshb-lc-site' },
-        h(Img, { src: card.icon, style: { width: 14, height: 14, borderRadius: 3 } }),
-        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, card.site || card.host),
-        card.author ? h('span', { style: { color: C.faint } }, `· ${card.author}`) : null,
-      );
-      const body = h(
-        'div',
-        { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1, padding: '10px 12px' } },
-        site,
-        card.title ? h('div', { className: 'dshb-lc-title' }, card.title) : null,
-        card.description ? h('div', { className: 'dshb-lc-desc' }, card.description) : null,
-      );
-      return h(
-        'a',
-        { className: 'dshb-lc', href: card.finalUrl || card.url, target: '_blank', rel: 'noreferrer noopener', 'data-dsh-bots-card': 'page', style: large ? { flexDirection: 'column' } : { flexDirection: 'row' } },
-        large ? h(Img, { src: card.image, alt: card.title, style: { display: 'block', width: '100%', aspectRatio: '1.91 / 1', objectFit: 'cover', background: C.layer3 } }) : null,
-        body,
-        !large && card.image ? h(Img, { src: card.image, alt: '', style: { width: 104, minHeight: 104, alignSelf: 'stretch', objectFit: 'cover', flex: 'none', background: C.layer3 } }) : null,
-      );
-    }
-
-    function YouTubeCard({ t, card }) {
-      const [playing, setPlaying] = useState(false);
-      const ratio = card.short ? '9 / 16' : '16 / 9';
-      const src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(card.videoId)}?autoplay=1&rel=0&playsinline=1${card.start ? `&start=${card.start}` : ''}`;
-      return h(
-        'div',
-        { className: 'dshb-lc', 'data-dsh-bots-card': 'youtube', style: { flexDirection: 'column', width: card.short ? 280 : undefined } },
-        h(
-          'div',
-          { style: { position: 'relative', width: '100%', aspectRatio: ratio, background: '#000' } },
-          playing
-            ? h('iframe', { src, title: card.title || 'YouTube', allow: 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share', allowFullScreen: true, referrerPolicy: 'strict-origin-when-cross-origin', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 } })
-            : h(
-                'button',
-                { type: 'button', className: 'dshb-play', 'data-dsh-bots-play': card.videoId, title: t('link_play'), 'aria-label': t('link_play'), onClick: () => setPlaying(true) },
-                h(Img, { src: card.image, alt: card.title, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' } }),
-                h('span', { className: 'dshb-play-btn' }, YtGlyph(64)),
-              ),
-        ),
-        h(
-          'a',
-          { href: card.url, target: '_blank', rel: 'noreferrer noopener', style: { display: 'flex', flexDirection: 'column', gap: 3, padding: '9px 12px', color: 'inherit', textDecoration: 'none' } },
-          h('div', { className: 'dshb-lc-site' }, YtGlyph(14), h('span', null, 'YouTube'), card.author ? h('span', { style: { color: C.faint } }, `· ${card.author}`) : null),
-          card.title ? h('div', { className: 'dshb-lc-title' }, card.title) : null,
-        ),
-      );
-    }
-
-    function XAuthor({ a, small }) {
-      const size = small ? 18 : 36;
-      return h(
-        'div',
-        { style: { display: 'flex', alignItems: 'center', gap: small ? 6 : 9, minWidth: 0 } },
-        a.avatar ? h(Img, { src: a.avatar, alt: '', style: { width: size, height: size, borderRadius: '50%', flex: 'none', objectFit: 'cover' } }) : null,
-        h(
-          'div',
-          { style: { display: 'flex', flexDirection: small ? 'row' : 'column', gap: small ? 5 : 0, minWidth: 0, lineHeight: 1.3 } },
-          h(
-            'span',
-            { style: { fontWeight: 700, color: C.primary, fontSize: small ? TINY : SMALL, display: 'inline-flex', alignItems: 'center', gap: 3, overflow: 'hidden', whiteSpace: 'nowrap' } },
-            a.name || a.handle,
-            a.verified ? h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', 'aria-hidden': 'true', style: { flex: 'none' } }, h('path', { fill: '#1d9bf0', d: 'M12 1.5l2.6 2 3.2-.3 1 3.1 2.8 1.6-.9 3.1 1.3 3-2.5 2-.4 3.2-3.2.4-2 2.5-3-1.3-3.1.9-1.6-2.8-3.1-1 .3-3.2-2-2.6 2-2.6-.3-3.2 3.1-1 1.6-2.8 3.1.9z' }), h('path', { d: 'M8 12.3l2.6 2.6L16.2 9', stroke: '#fff', strokeWidth: 2.2, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' })) : null,
-          ),
-          a.handle ? h('span', { style: { color: C.faint, fontSize: TINY } }, `@${a.handle}`) : null,
-        ),
-      );
-    }
-
-    function XMedia({ media }) {
-      if (!media || !media.length) return null;
-      const one = media.length === 1;
-      return h(
-        'div',
-        { className: 'dshb-xmedia', 'data-count': media.length, style: { display: 'grid', gridTemplateColumns: one ? '1fr' : '1fr 1fr', gap: 2, borderRadius: 12, overflow: 'hidden', border: `1px solid ${C.border1}` } },
-        media.map((m, i) =>
-          m.type === 'photo'
-            ? h('a', { key: i, href: m.url, target: '_blank', rel: 'noreferrer noopener', style: { display: 'block', gridRow: media.length === 3 && i === 0 ? 'span 2' : undefined } }, h(Img, { src: m.url, alt: '', style: { display: 'block', width: '100%', height: one ? 'auto' : '100%', maxHeight: one ? 420 : 200, aspectRatio: one ? undefined : '1 / 1', objectFit: 'cover' } }))
-            : h('video', { key: i, src: m.url, poster: m.thumb, controls: true, playsInline: true, preload: 'none', loop: m.type === 'gif', muted: m.type === 'gif', autoPlay: m.type === 'gif', style: { display: 'block', width: '100%', maxHeight: 420, background: '#000' } }),
-        ),
-      );
-    }
-
-    function XPostCard({ t, card }) {
-      const stats = [
-        [card.replies, 'M4 5h16v11H8l-4 4z'],
-        [card.retweets, 'M7 7h10v6M17 17H7v-6M4 10l3-3 3 3M20 14l-3 3-3-3'],
-        [card.likes, 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'],
-        [card.views, 'M5 20V12M10 20V6M15 20v-9M20 20V4'],
-      ].filter(([n]) => Number.isFinite(n) && n > 0);
-      return h(
-        'div',
-        { className: 'dshb-lc', 'data-dsh-bots-card': 'x', style: { flexDirection: 'column', gap: 8, padding: '11px 13px' } },
-        h(
-          'div',
-          { style: { display: 'flex', alignItems: 'flex-start', gap: 8 } },
-          h('div', { style: { flex: 1, minWidth: 0 } }, h(XAuthor, { a: card.author })),
-          h('a', { href: card.url, target: '_blank', rel: 'noreferrer noopener', title: t('link_open'), style: { color: C.primary, display: 'inline-flex', padding: 2 } }, XGlyph(16)),
-        ),
-        card.text ? h('div', { className: 'dshb-md', style: { fontSize: FONT, lineHeight: 1.5, color: C.primary } }, linkify(card.text, 'x')) : null,
-        h(XMedia, { media: card.media }),
-        card.quote
-          ? h(
-              'a',
-              { href: card.quote.url, target: '_blank', rel: 'noreferrer noopener', style: { display: 'flex', flexDirection: 'column', gap: 5, padding: '8px 10px', border: `1px solid ${C.border1}`, borderRadius: 12, color: 'inherit', textDecoration: 'none' } },
-              h(XAuthor, { a: card.quote.author, small: true }),
-              card.quote.text ? h('div', { className: 'dshb-md', style: { fontSize: SMALL, color: C.primary, display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, card.quote.text) : null,
-              h(XMedia, { media: card.quote.media.slice(0, 1) }),
-            )
-          : null,
-        h(
-          'a',
-          { href: card.url, target: '_blank', rel: 'noreferrer noopener', style: { display: 'flex', alignItems: 'center', gap: 14, color: C.faint, fontSize: TINY, textDecoration: 'none', flexWrap: 'wrap' } },
-          card.createdAt ? h('span', null, fmtPostDate(card.createdAt)) : null,
-          stats.map(([n, d], i) => h('span', { key: i, style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, svg(13, [d]), fmtCount(n))),
-        ),
-      );
-    }
-
-    function XProfileCard({ t, card }) {
-      return h(
-        'a',
-        { className: 'dshb-lc', href: card.url, target: '_blank', rel: 'noreferrer noopener', 'data-dsh-bots-card': 'x-profile', style: { flexDirection: 'column' } },
-        card.banner ? h(Img, { src: card.banner, alt: '', style: { display: 'block', width: '100%', aspectRatio: '3 / 1', objectFit: 'cover' } }) : null,
-        h(
-          'div',
-          { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 13px' } },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } }, h('div', { style: { flex: 1, minWidth: 0 } }, h(XAuthor, { a: card.author })), XGlyph(16)),
-          card.text ? h('div', { className: 'dshb-md', style: { fontSize: SMALL, color: C.primary } }, card.text) : null,
-          h(
-            'div',
-            { style: { display: 'flex', gap: 14, fontSize: TINY, color: C.muted } },
-            Number.isFinite(card.following) ? h('span', null, h('b', { style: { color: C.primary } }, fmtCount(card.following)), ' ', t('link_following')) : null,
-            Number.isFinite(card.followers) ? h('span', null, h('b', { style: { color: C.primary } }, fmtCount(card.followers)), ' ', t('link_followers')) : null,
-          ),
-        ),
-      );
     }
 
     /** `value`, once it has stopped changing for `ms`. */
@@ -2979,11 +2680,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       );
     }
 
-    function ComposerLinkPreview({ t, text }) {
-      const url = linksIn(useDebounced(text, 400))[0];
-      return url ? h('div', { 'data-dsh-bots-composer-preview': url, style: { marginBottom: 8, maxHeight: 260, overflow: 'auto' } }, h(LinkCard, { t, url })) : null;
-    }
-
     /** Keep draft updates, including IME preedit, out of the message list and task reports. */
     function MessageComposer({ t, env, toast, kind, id = true, scope, placeholder, input, draftRef, quote, onCancelQuote, sending, onSend }) {
       const [text, setText] = useState('');
@@ -3043,7 +2739,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           h(Btn, { kind: 'primary', icon: Icon.send(thread ? 14 : 15), title: t('send'), disabled: !canSend, onClick: send, [`${prefix}send`]: id, style: { borderRadius: thread ? 9 : 10, width: size, height: size } }),
         ),
       );
-      return chat ? h(React.Fragment, null, h(ComposerLinkPreview, { t, text }), box) : box;
+      return box;
     }
 
     function ChatTab({ t, bot, env, toast }) {
@@ -5957,13 +5653,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 
     /**
      * The big preview, colour swatches, optional letters and (when `onUpload`)
-     * upload / AI generation / back-to-letters.
+     * upload / back-to-letters.
      */
-    function AvatarEditor({ t, avatar, name, onChange, onUpload, onGenerate, onClear, imageGen, generating, compact }) {
+    function AvatarEditor({ t, avatar, name, onChange, onUpload, onClear, compact }) {
       const a = avatar && typeof avatar === 'object' ? avatar : { kind: 'initials', color: COLORS[0] };
       const [busy, setBusy] = useState(false);
-      const [asking, setAsking] = useState(false);
-      const [style, setStyle] = useState('');
       const fileRef = useRef(null);
       const color = str(a.color) || COLORS[0];
       const isImage = a.kind === 'image' && Boolean(a.url);
@@ -5975,7 +5669,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         if (v) next.text = v;
         onChange(next);
       };
-      const locked = busy || Boolean(generating);
+      const locked = busy;
       const upload = (file) => {
         if (!file || !onUpload) return;
         if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return void onUpload(null, t('avatarType'));
@@ -5986,11 +5680,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           .catch(() => onUpload(null, t('avatarReadFailed')))
           .finally(() => setBusy(false));
       };
-      const generate = () => {
-        if (!onGenerate || locked) return;
-        setAsking(false);
-        void onGenerate(style.trim());
-      };
       const big = compact ? 72 : 96;
       const label = (text) => h('span', { style: { fontSize: TINY, fontWeight: 600, color: C.muted, width: compact ? 44 : 52, flex: 'none' } }, text);
       return h(
@@ -6000,13 +5689,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           'div',
           { style: { position: 'relative', flex: 'none', display: 'inline-flex' } },
           h(Avatar, { avatar: a, name, size: big, ring: true }),
-          generating
-            ? h(
-                'span',
-                { style: { position: 'absolute', inset: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: `radial-gradient(circle, color-mix(in srgb, ${color} 75%, #000), color-mix(in srgb, ${color} 55%, #000))` } },
-                h('span', { className: 'dshb-spinner', style: { width: 26, height: 26, borderWidth: 3, borderColor: 'rgba(255,255,255,.35)', borderTopColor: '#fff' } }),
-              )
-            : null,
         ),
         h(
           'div',
@@ -6038,47 +5720,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 label(t('avatarPicture')),
                 h('input', { ref: fileRef, type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', style: { display: 'none' }, onChange: (e) => upload(e.target.files?.[0]) }),
                 h(Btn, { size: 'sm', icon: Icon.upload(12), disabled: locked, onClick: () => fileRef.current?.click?.(), 'data-dsh-bots-avatar-upload': true }, busy ? t('uploading') : t('uploadImage')),
-                imageGen
-                  ? h(Btn, { size: 'sm', icon: Icon.sparkle(12), disabled: locked, onClick: () => setAsking((v) => !v), 'data-dsh-bots-avatar-generate': true }, t('generateAi'))
-                  : null,
                 isImage && onClear ? h(Btn, { size: 'sm', kind: 'ghost', disabled: locked, onClick: () => void onClear(), 'data-dsh-bots-avatar-clear': true }, t('useLetters')) : null,
               )
             : null,
-          onUpload && !imageGen ? h('div', { 'data-dsh-bots-imagegen-hint': true, style: { fontSize: TINY, color: C.faint, paddingLeft: compact ? 52 : 60 } }, t('imageGenMissing')) : null,
-          generating
-            ? h(
-                'div',
-                { 'data-dsh-bots-generating': true, style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: SMALL, color: C.muted, paddingLeft: compact ? 52 : 60 } },
-                h('span', { className: 'dshb-spinner' }),
-                t('generatingAvatar'),
-              )
-            : asking && imageGen
-              ? h(
-                  'div',
-                  { className: 'dshb-fade', 'data-dsh-bots-generate-form': true, style: { display: 'flex', flexDirection: 'column', gap: 8, marginLeft: compact ? 52 : 60, padding: 10, borderRadius: 10, border: `1px solid ${C.border}`, background: C.layer2 } },
-                  h('span', { style: { fontSize: TINY, color: C.muted } }, t('generateStyleHint')),
-                  h(
-                    'div',
-                    { style: { display: 'flex', gap: 8 } },
-                    h(Input, {
-                      value: style,
-                      autoFocus: true,
-                      maxLength: 400,
-                      placeholder: t('generateStylePlaceholder'),
-                      onChange: (e) => setStyle(e.target.value),
-                      onKeyDown: (e) => {
-                        if (e.key === 'Enter' && !e.isComposing && !e.nativeEvent?.isComposing) {
-                          e.preventDefault();
-                          generate();
-                        }
-                      },
-                      style: { height: 30, fontSize: SMALL },
-                    }),
-                    h(Btn, { size: 'sm', kind: 'ghost', onClick: () => setAsking(false) }, t('cancel')),
-                    h(Btn, { size: 'sm', kind: 'primary', icon: Icon.sparkle(12), onClick: generate, 'data-dsh-bots-generate-go': true }, t('generate')),
-                  ),
-                )
-              : null,
         ),
       );
     }
@@ -6216,13 +5860,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         if (!dataUrl) return void toast(problem || t('avatarReadFailed'), 'error');
         return postJson('avatar', { id: bot.id, dataUrl }).then((r) => tookAvatar(r, t('avatarSaved')));
       };
-      const [generating, setGenerating] = useState(false);
-      const generate = (style) => {
-        setGenerating(true);
-        return postJson('avatar/generate', { id: bot.id, ...(style ? { style } : {}) })
-          .then((r) => tookAvatar(r?.ok ? r : { ...r, reason: t('avatarGenFailed', { reason: r?.reason || '' }) }, t('avatarGenerated')))
-          .finally(() => setGenerating(false));
-      };
       const clearAvatar = () => postJson('avatar/clear', { id: bot.id }).then((r) => tookAvatar(r, t('avatarSaved')));
       const tools = Array.isArray(catalog?.tools) ? catalog.tools : [];
       const models = Array.isArray(catalog?.models) ? catalog.models : [];
@@ -6267,7 +5904,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             h(
               Section,
               { title: t('secAvatar') },
-              h(AvatarEditor, { t, avatar: draft.avatar, name: draft.name || bot.name, onChange: (avatar) => set({ avatar }), onUpload: upload, onGenerate: generate, onClear: clearAvatar, imageGen: catalog?.imageGen === true, generating: generating || liveBot(bot).avatarPending }),
+              h(AvatarEditor, { t, avatar: draft.avatar, name: draft.name || bot.name, onChange: (avatar) => set({ avatar }), onUpload: upload, onClear: clearAvatar }),
             ),
             h(
               Section,
@@ -6495,15 +6132,13 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
     const onCount = (skills) => skills.filter((s) => s.enabled !== false).length;
     /** A skill linked to a folder on this machine (its origin is a path, not a URL): read live, never copied. */
     const isLocalSkill = (s) => s?.source === 'import' && typeof s.origin === 'string' && s.origin !== '' && !/^https?:\/\//i.test(s.origin);
-    /** A skill linked from Magpie's skill library (Bots 0.17.2): Magpie keeps it up to date there. */
-    const isMagpieSkill = (s) => isLocalSkill(s) && s.from === 'magpie';
-    const SOURCE_COLOR = { dsh: '#2563eb', import: '#475569', own: '#16a34a', magpie: '#0f766e' };
-    function SourceBadge({ t, source, local, magpie }) {
+    const SOURCE_COLOR = { dsh: '#2563eb', import: '#475569', own: '#16a34a' };
+    function SourceBadge({ t, source, local }) {
       return h(
         Badge,
-        { color: SOURCE_COLOR[magpie ? 'magpie' : source] ?? C.muted, 'data-dsh-bots-skill-source': magpie ? 'magpie' : source },
+        { color: SOURCE_COLOR[source] ?? C.muted, 'data-dsh-bots-skill-source': source },
         source === 'dsh' ? Icon.layers(10) : source === 'import' ? (local ? Icon.folder(10) : Icon.github(10)) : Icon.edit(10),
-        t(magpie ? 'src_magpie' : local ? 'src_local' : `src_${source}`),
+        t(local ? 'src_local' : `src_${source}`),
       );
     }
     /** The bot's skills by lower-cased name: what an import could collide with. */
@@ -6773,10 +6408,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 
     /**
      * Import skill folders from this machine: one skill folder, or a folder that holds several. With
-     * `magpie`, the skills of Magpie's library (Bots 0.17.2), listed at once with the agents Magpie gives
-     * each to; they are linked the same way, so Magpie's updates reach the bot.
      */
-    function LocalPicker({ t, bot, catalog, env, onClose, onImported, toast, magpie = false }) {
+    function LocalPicker({ t, bot, catalog, env, onClose, onImported, toast }) {
       const places = useLoaded('localPlaces', 'skills/local')?.places;
       const [path, setPath] = useState('');
       const [listing, setListing] = useState(null); // {root, skills, truncated}
@@ -6809,17 +6442,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           })
           .finally(() => setLoading(false));
       };
-      useEffect(() => {
-        if (!magpie) return;
-        setLoading(true);
-        getJson('skills/magpie')
-          .then((r) => {
-            if (r?.ok && Array.isArray(r.skills)) setListing(r);
-            else setError(str(r?.reason) || t('magpieFailed'));
-          })
-          .catch(() => setError(t('magpieFailed')))
-          .finally(() => setLoading(false));
-      }, [magpie]);
       const canPick = typeof env?.pickDirectory === 'function' && env.canPickDirectory?.() !== false;
       const choose = () => {
         setError('');
@@ -6848,40 +6470,38 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       return h(
         Modal,
         {
-          title: t(magpie ? 'magpiePickerTitle' : 'localPickerTitle'),
+          title: t('localPickerTitle'),
           closeLabel: t('close'),
           width: 700,
           onClose,
           footer: [
-            importing ? h('span', { key: 'p', style: { flex: 1, alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: SMALL, color: C.muted } }, h('span', { className: 'dshb-spinner' }), t('importing')) : h('span', { key: 'p', style: { flex: 1, alignSelf: 'center', fontSize: TINY, color: C.faint } }, t(magpie ? 'magpieNote' : 'localNote')),
+            importing ? h('span', { key: 'p', style: { flex: 1, alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: SMALL, color: C.muted } }, h('span', { className: 'dshb-spinner' }), t('importing')) : h('span', { key: 'p', style: { flex: 1, alignSelf: 'center', fontSize: TINY, color: C.faint } }, t('localNote')),
             h(Btn, { key: 'c', onClick: onClose }, t('cancel')),
             h(Btn, { key: 'i', kind: 'primary', icon: Icon.folder(12), disabled: sel.length === 0 || importing, onClick: doImport, 'data-dsh-bots-local-import': true }, t('addN', { n: sel.length })),
           ],
         },
-        h('div', { style: { fontSize: SMALL, color: C.muted, lineHeight: 1.6 } }, t(magpie ? 'magpieHint' : 'localHint')),
-        magpie
-          ? null
-          : h(
-              'div',
-              { style: { display: 'flex', gap: 8 } },
-              h(Input, {
-                value: path,
-                mono: true,
-                autoFocus: true,
-                placeholder: '~/skills/my-skill',
-                'data-dsh-bots-local-path': true,
-                onChange: (e) => setPath(e.target.value),
-                onKeyDown: (e) => {
-                  if (e.key === 'Enter' && !e.isComposing && !e.nativeEvent?.isComposing) {
-                    e.preventDefault();
-                    scan(path);
-                  }
-                },
-              }),
-              canPick ? h(Btn, { icon: Icon.folder(13), disabled: loading, onClick: choose, 'data-dsh-bots-local-pick': true }, t('chooseFolder')) : null,
-              h(Btn, { disabled: !path.trim() || loading, onClick: () => scan(path), 'data-dsh-bots-local-scan': true }, loading ? t('loading') : t('scan')),
-            ),
-        !magpie && Array.isArray(places) && places.length
+        h('div', { style: { fontSize: SMALL, color: C.muted, lineHeight: 1.6 } }, t('localHint')),
+        h(
+          'div',
+          { style: { display: 'flex', gap: 8 } },
+          h(Input, {
+            value: path,
+            mono: true,
+            autoFocus: true,
+            placeholder: '~/skills/my-skill',
+            'data-dsh-bots-local-path': true,
+            onChange: (e) => setPath(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key === 'Enter' && !e.isComposing && !e.nativeEvent?.isComposing) {
+                e.preventDefault();
+                scan(path);
+              }
+            },
+          }),
+          canPick ? h(Btn, { icon: Icon.folder(13), disabled: loading, onClick: choose, 'data-dsh-bots-local-pick': true }, t('chooseFolder')) : null,
+          h(Btn, { disabled: !path.trim() || loading, onClick: () => scan(path), 'data-dsh-bots-local-scan': true }, loading ? t('loading') : t('scan')),
+        ),
+        Array.isArray(places) && places.length
           ? h(
               'div',
               { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: TINY, color: C.faint, marginTop: -6 } },
@@ -6942,20 +6562,18 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                         description: s.description,
                         note: bad
                           ? h('span', { style: { color: C.error } }, bad.reason)
-                          : magpie
-                            ? h('span', { 'data-dsh-bots-magpie-agents': (Array.isArray(s.agents) ? s.agents : []).join(',') }, Array.isArray(s.agents) && s.agents.length ? t('magpieAgents', { list: s.agents.join(', ') }) : t('magpieNoAgent'))
-                            : state === 'new' && inHarness.has(s.name)
-                              ? t('alsoInHarness')
-                              : rel && rel !== s.name
-                                ? h('span', { className: 'dshb-mono' }, rel)
-                                : null,
+                          : state === 'new' && inHarness.has(s.name)
+                            ? t('alsoInHarness')
+                            : rel && rel !== s.name
+                              ? h('span', { className: 'dshb-mono' }, rel)
+                              : null,
                       });
                     }),
                   ),
               listing.truncated ? h('div', { style: { fontSize: TINY, color: C.faint } }, t('localTruncated')) : null,
             )
           : loading
-            ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: SMALL, color: C.muted, padding: 8 } }, h('span', { className: 'dshb-spinner' }), t(magpie ? 'readingMagpie' : 'readingFolder'))
+            ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: SMALL, color: C.muted, padding: 8 } }, h('span', { className: 'dshb-spinner' }), t('readingFolder'))
             : null,
       );
     }
@@ -7049,8 +6667,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             h(Btn, { kind: 'primary', icon: Icon.layers(13), onClick: () => setPicker('harness'), 'data-dsh-bots-add-harness': true }, t('addFromHarness')),
             h(Btn, { icon: Icon.github(13), onClick: () => setPicker('github'), 'data-dsh-bots-add-github': true }, t('importGithub')),
             h(Btn, { icon: Icon.folder(13), onClick: () => setPicker('local'), 'data-dsh-bots-add-local': true }, t('importLocal')),
-            // Magpie's skill library, when there is one on this machine (Bots 0.17.2).
-            catalog?.magpie ? h(Btn, { icon: Icon.layers(13), onClick: () => setPicker('magpie'), 'data-dsh-bots-add-magpie': true }, t('importMagpie')) : null,
             h(Btn, { icon: Icon.wand(13), onClick: () => setPicker('write'), 'data-dsh-bots-add-write': true }, t('letBotWrite')),
             h('span', { style: { flex: 1 } }),
             editing ? null : h('button', { type: 'button', className: 'dshb-link', style: { fontSize: SMALL, color: C.muted }, onClick: () => setEditing({ name: '', description: '', content: '', enabled: true }), 'data-dsh-bots-add-skill': true }, t('writeByHand')),
@@ -7084,7 +6700,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                         'div',
                         { style: { display: 'flex', alignItems: 'center', gap: 8 } },
                         h('span', { className: 'dshb-mono', style: { fontWeight: 650, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: s.name }, s.name),
-                        h(SourceBadge, { t, source: src, local: isLocalSkill(s), magpie: isMagpieSkill(s) }),
+                        h(SourceBadge, { t, source: src, local: isLocalSkill(s) }),
                         h(Switch, {
                           on: s.enabled !== false,
                           disabled: busy,
@@ -7103,7 +6719,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                           ? h('span', { style: { fontSize: TINY, color: C.faint, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t('harnessManaged'))
                           : src === 'import'
                             ? isLocalSkill(s)
-                              ? h('span', { className: 'dshb-mono', 'data-dsh-bots-skill-origin': s.origin, 'data-missing': s.missing ? true : undefined, style: { fontSize: TINY, color: s.missing ? C.error : C.faint, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: s.missing ? `${t('folderMissing')} ${s.origin}` : `${t(isMagpieSkill(s) ? 'magpieLinkedHint' : 'linkedHint')} ${s.origin}` }, s.missing ? t('folderMissing') : isMagpieSkill(s) ? t('magpieManaged') : str(s.origin).split(/[\\/]/).filter(Boolean).slice(-2).join('/'))
+                              ? h('span', { className: 'dshb-mono', 'data-dsh-bots-skill-origin': s.origin, 'data-missing': s.missing ? true : undefined, style: { fontSize: TINY, color: s.missing ? C.error : C.faint, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: s.missing ? `${t('folderMissing')} ${s.origin}` : `${t('linkedHint')} ${s.origin}` }, s.missing ? t('folderMissing') : str(s.origin).split(/[\\/]/).filter(Boolean).slice(-2).join('/'))
                               : h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden' } }, s.origin ? h(ExtLink, { href: s.origin, title: s.origin }, str(s.origin).replace(/^https:\/\/github\.com\//, '').split('/').slice(0, 2).join('/')) : null)
                             : h('span', { style: { fontSize: TINY, color: C.faint, flex: 1 } }, t('chars', { n: str(s.content).length })),
                         src === 'dsh' || isLocalSkill(s) ? null : h(Btn, { size: 'sm', kind: 'ghost', icon: Icon.edit(12), title: t('edit'), onClick: () => setEditing({ ...s, description: str(s.description), content: str(s.content) }) }),
@@ -7117,7 +6733,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         picker === 'harness' ? h(HarnessPicker, { t, bot, busy, onClose: () => setPicker(null), onAdd: addHarness }) : null,
         picker === 'github' ? h(GithubPicker, { t, lang, bot, catalog, toast, onClose: () => setPicker(null), onImported: () => setPicker(null) }) : null,
         picker === 'local' ? h(LocalPicker, { t, bot, catalog, env, toast, onClose: () => setPicker(null), onImported: () => setPicker(null) }) : null,
-        picker === 'magpie' ? h(LocalPicker, { t, bot, catalog, env, toast, magpie: true, onClose: () => setPicker(null), onImported: () => setPicker(null) }) : null,
         picker === 'write'
           ? h(WriteSkillModal, {
               t,
@@ -7796,10 +7411,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       return { add, edit, dialogs, busy };
     }
 
-    /** Installing Open Computer Use and the Images plugin: one install serves every bot. */
+    /** Installing Open Computer Use: one install serves every bot. */
     function useInstalls({ t, toast }) {
       const [installing, setInstalling] = useState(false);
-      const [imagesInstalling, setImagesInstalling] = useState(false);
       const installOcu = () => {
         setInstalling(true);
         void postJson('ocu/install', {})
@@ -7810,30 +7424,18 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           })
           .finally(() => setInstalling(false));
       };
-      const installImages = () => {
-        setImagesInstalling(true);
-        void postJson('images/install', {})
-          .then((r) => {
-            if (r?.ok) toast(t(r.application === 'restart-required' ? 'imagesInstallRestart' : 'imagesInstallDone', { version: r.version ? ` ${r.version}` : '' }));
-            else toast(r?.reason || t('ocuInstallFailed'), 'error');
-            return loadCatalog(true);
-          })
-          .finally(() => setImagesInstalling(false));
-      };
-      return { installing, installOcu, imagesInstalling, installImages };
+      return { installing, installOcu };
     }
 
     /**
      * The app library: search, then a category, else Featured on top and every category below. `added`: the
      * kinds the team has (a card says so; another one of a kind can still be added, with its own key).
-     * `images`: props of the Images card, whose Add is a bot's (its drawing ability), or null.
      */
-    function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, images: imagesProps, head }) {
+    function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, head }) {
       const entries = Array.isArray(catalog?.templates) ? catalog.templates : [];
       const categories = Array.isArray(catalog?.categories) ? catalog.categories : [];
       const [q, setQ] = useState('');
       const [cat, setCat] = useState('all');
-      const images = catalog?.images && typeof catalog.images === 'object' && str(catalog.images.tool) ? catalog.images : null;
       const needle = q.trim().toLowerCase();
       const catLabel = (id) => pick(categories.find((c) => c.id === id), lang) || id;
       const matches = (e) => !needle || [e.id, e.serverName, pick(e.name, 'en'), pick(e.name, 'zh'), pick(e.description, 'en'), pick(e.description, 'zh'), catLabel(e.category)].some((s) => str(s).toLowerCase().includes(needle));
@@ -7842,21 +7444,18 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const grid = (list) => h('div', { 'data-dsh-bots-gallery-grid': true, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(232px, 1fr))', gap: 10 } }, list.map(card));
       const subhead = (text, n) => h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6, fontSize: SMALL, fontWeight: 700, color: C.primary, margin: '6px 0 0' } }, text, n !== undefined ? h('span', { style: { fontSize: TINY, fontWeight: 500, color: C.faint } }, n) : null);
       const ocuCard = ocuEntry ? h(OcuCard, { t, lang, entry: ocuEntry, ocu: catalog?.ocu, added: added.has('open-computer-use'), busy, installing: installs.installing, onAdd: () => onAdd(ocuEntry), onInstall: installs.installOcu, onRecheck: () => void loadCatalog(true) }) : null;
-      const imagesCard = images ? h(ImagesCard, { t, lang, images, busy, installing: installs.imagesInstalling, onInstall: installs.installImages, onRecheck: () => void loadCatalog(true), ...(imagesProps ?? {}) }) : null;
       const column = (...children) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, ...children);
       let gallery;
       if (entries.length === 0) gallery = h('div', { style: { fontSize: SMALL, color: C.faint } }, catalog ? t('noTemplates') : t('loading'));
       else if (needle) {
         const found = entries.filter(matches);
-        if (images && matches({ ...images, serverName: images.package })) gallery = column(imagesCard, found.length ? grid(found) : null);
-        else gallery = found.length ? grid(found) : h('div', { style: { fontSize: SMALL, color: C.faint, padding: '16px 0' } }, t('noAppMatch', { q: q.trim() }));
-      } else if (cat === 'featured') gallery = column(ocuCard, imagesCard, grid(entries.filter((e) => e.featured && e.id !== 'open-computer-use')));
-      else if (cat !== 'all') gallery = column(cat === 'computer' ? ocuCard : null, images && cat === images.category ? imagesCard : null, grid(entries.filter((e) => e.category === cat && e.id !== 'open-computer-use')));
+        gallery = found.length ? grid(found) : h('div', { style: { fontSize: SMALL, color: C.faint, padding: '16px 0' } }, t('noAppMatch', { q: q.trim() }));
+      } else if (cat === 'featured') gallery = column(ocuCard, grid(entries.filter((e) => e.featured && e.id !== 'open-computer-use')));
+      else if (cat !== 'all') gallery = column(cat === 'computer' ? ocuCard : null, grid(entries.filter((e) => e.category === cat && e.id !== 'open-computer-use')));
       else
         gallery = column(
           subhead(t('featured')),
           ocuCard,
-          imagesCard,
           grid(entries.filter((e) => e.featured && e.id !== 'open-computer-use')),
           categories
             .filter((c) => entries.some((e) => e.category === c.id))
@@ -8071,19 +7670,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       useEffect(() => {
         void loadCatalog(true);
       }, [bot.id]);
-      // The Images plugin: for this bot it is an ability, not an app: on unless its tool is denied (a router dispatcher allows it back).
-      const images = catalog?.images && typeof catalog.images === 'object' && str(catalog.images.tool) ? catalog.images : null;
-      const imagesAbility = images ? { id: str(images.ability) || 'images', tools: [images.tool], available: [images.tool] } : null;
-      const imagesRouterDeny = new Set((bot.role === 'primary' || bot.id === store.state?.primaryId) && routerActiveOf() ? routerDenyOf(catalog) : []);
-      const botDeny = Array.isArray(bot.tools?.deny) ? bot.tools.deny.map(String) : [];
-      const botRouterAllow = Array.isArray(bot.tools?.routerAllow) ? bot.tools.routerAllow.map(String) : [];
-      const imagesOn = Boolean(images) && !botDeny.includes(images.tool) && (!imagesRouterDeny.has(images.tool) || botRouterAllow.includes(images.tool));
-      const addImages = () => {
-        const draft = { deny: botDeny, routerAllow: botRouterAllow };
-        const tools = imagesRouterDeny.has(images.tool) ? toggleRouterAbility(draft, imagesAbility, true, imagesRouterDeny) : { deny: toggleAbility(botDeny, imagesAbility, true), routerAllow: botRouterAllow };
-        setBusy(true);
-        void saveField(t, toast, bot, { tools }, t('appAdded', { name: pick(images.name, lang) })).finally(() => setBusy(false));
-      };
       const disconnect = (app) => {
         setBusy(true);
         return postJson('apps/connect', { botId: bot.id, appId: app.id, on: false })
@@ -8192,7 +7778,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                   dialogs.add(e, [bot.id]);
                 },
                 installs,
-                images: { on: imagesOn, onAdd: addImages },
               }),
             )
           : null,
@@ -8380,77 +7965,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       );
     }
 
-    /**
-     * The Images plugin, featured beside Open Computer Use: whether this Harness has it, and a one-click
-     * install through Harness's plugin manager. One install serves every bot; **Add** turns drawing back on
-     * for a bot that has it off.
-     */
-    function ImagesCard({ t, lang, images, on, busy, installing, onAdd, onInstall, onRecheck }) {
-      const state = images.ready ? 'ready' : !images.installed ? 'missing' : !images.enabled ? 'off' : 'restart';
-      const badge = { ready: [C.ok, 'ocuInstalled'], missing: [C.warn, 'ocuMissing'], off: [C.warn, 'imagesOff'], restart: [C.warn, 'imagesRestart'] }[state];
-      const spinner = h('span', { className: 'dshb-spinner', style: { borderColor: 'rgba(255,255,255,.35)', borderTopColor: '#fff' } });
-      const recheck = h(Btn, { size: 'sm', kind: 'ghost', disabled: installing, onClick: onRecheck, 'data-dsh-bots-images-recheck': true }, t('ocuRecheck'));
-      const box = (title, actions, ...lines) =>
-        h(
-          'div',
-          { style: { fontSize: SMALL, color: C.muted, padding: '9px 11px', borderRadius: 9, background: C.base, border: `1px solid ${C.border1}`, display: 'flex', flexDirection: 'column', gap: 4 } },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } }, h('div', { style: { fontWeight: 600, color: C.primary, flex: 1 } }, title), actions),
-          lines.map((line, i) => h('div', { key: i }, line)),
-        );
-      const pkg = h('code', { className: 'dshb-mono' }, str(images.package));
-      return h(
-        'div',
-        { className: 'dshb-card', 'data-dsh-bots-template': images.id, 'data-dsh-bots-images': state, style: { display: 'flex', flexDirection: 'column', gap: 10, background: `linear-gradient(135deg, ${tint(C.label, 12)}, ${C.layer1} 60%)`, borderColor: tint(C.label, 35), padding: '14px 16px' } },
-        h(
-          'div',
-          { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-          h(AppIcon, { entry: images, size: 46 }),
-          h(
-            'div',
-            { style: { flex: 1, minWidth: 0 } },
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-              h('span', { style: { fontWeight: 700, fontSize: 14.5 } }, pick(images.name, lang)),
-              h(Badge, { color: C.label }, Icon.star(10), t('featured')),
-              h(Badge, { color: badge[0], title: images.version ? `${str(images.package)} ${images.version}` : str(images.package) }, t(badge[1])),
-              h('span', { className: 'dshb-mono', style: { fontSize: 11, color: C.faint } }, runtimeLabel(t, images)),
-            ),
-            h('div', { style: { fontSize: SMALL, color: C.muted, marginTop: 3, lineHeight: 1.5 } }, `${pick(images.description, lang)} ${t('imagesBlurb')}`),
-          ),
-          h(ExtLink, { href: images.homepage }, t('docs')),
-          state === 'ready' && onAdd
-            ? h(
-                Btn,
-                { size: 'sm', kind: on ? 'ghost' : 'primary', icon: on ? Icon.check(12) : Icon.plus(12), disabled: on || busy, onClick: onAdd, 'data-dsh-bots-add-app': images.id, style: on ? { color: C.ok, opacity: 1 } : undefined },
-                on ? t('added') : t('add'),
-              )
-            : null,
-        ),
-        state === 'missing'
-          ? images.canInstall
-            ? box(
-                t('imagesInstallTitle'),
-                [
-                  h('span', { key: 'r' }, recheck),
-                  h(Btn, { key: 'i', size: 'sm', kind: 'primary', icon: installing ? spinner : Icon.download(12), disabled: installing, onClick: onInstall, 'data-dsh-bots-images-install': true }, installing ? t('ocuInstalling') : t('ocuInstallNow')),
-                ],
-                h('span', null, t('imagesInstallWhat'), ' ', pkg),
-                t('imagesSetUp'),
-              )
-            : box(t('imagesInstallTitle'), recheck, h('span', null, t('imagesNoManager'), ' ', pkg))
-          : state === 'off'
-            ? box(
-                t('imagesOffTitle'),
-                images.canInstall ? h(Btn, { size: 'sm', kind: 'primary', icon: installing ? spinner : Icon.check(12), disabled: installing, onClick: onInstall, 'data-dsh-bots-images-install': true }, t('imagesTurnOn')) : recheck,
-                t('imagesOffWhat'),
-              )
-            : state === 'restart'
-              ? box(t('imagesRestartTitle'), recheck, t('imagesSetUp'))
-              : h('div', { style: { fontSize: SMALL, color: C.muted } }, t(on || !onAdd ? 'imagesReady' : 'imagesReadyOff')),
-      );
-    }
-
     /** The settings form of a catalog app, built from its `fields`. */
     function AppConfigModal({ t, lang, value, bots, onChange, onClose, onSave, busy }) {
       const { entry, app } = value;
@@ -8615,7 +8129,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           h(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 14 } },
-            h(Avatar, { avatar: bot.avatar, name: bot.name || bot.handle, size: 56, status, ring: isPrimary, pending: liveBot(bot).avatarPending, title: liveBot(bot).avatarPending ? t('avatarDrawing') : t(`status_${status}`) }),
+            h(Avatar, { avatar: bot.avatar, name: bot.name || bot.handle, size: 56, status, ring: isPrimary, title: t(`status_${status}`) }),
             h(
               'div',
               { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 } },
@@ -11134,10 +10648,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         md_wrap: 'Wrap lines',
         md_unwrap: 'No wrap',
         md_footnotes: 'Footnotes',
-        link_play: 'Play video',
-        link_open: 'Open the post',
-        link_followers: 'followers',
-        link_following: 'following',
         kind_dm: 'DM',
         kind_user: 'Request',
         kind_reply: 'Reply',
@@ -11152,7 +10662,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         elapsedS: '{s}s',
         elapsedM: '{m}m {s}s',
         elapsedH: '{h}h {m}m',
-        avatarDrawing: 'Drawing a new avatar…',
         act_thinking: 'Thinking',
         act_writing: 'Writing the reply',
         act_run: 'Running {detail}',
@@ -11293,14 +10802,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         avatarLetters: 'Letters',
         avatarLettersHint: 'Up to 2. Empty uses “{letters}” from the name.',
         avatarPicture: 'Picture',
-        generateAi: 'Generate with AI',
-        generate: 'Generate',
-        generateStyleHint: 'Optional style notes — the picture is drawn from the bot’s name, bio and persona.',
-        generateStylePlaceholder: 'e.g. watercolour fox, flat icon, pixel art',
-        generatingAvatar: 'Generating… (up to a minute)',
-        avatarGenerated: 'New avatar drawn.',
-        avatarGenFailed: 'Could not generate the avatar: {reason}',
-        imageGenMissing: 'Install the Images plugin to generate avatars with AI (one click under Apps → Featured).',
         avatarType: 'Use a PNG, JPEG, WebP or GIF image.',
         avatarSize: 'The image is larger than 2 MB.',
         avatarReadFailed: 'Could not read that file.',
@@ -11490,21 +10991,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         ocuInstallWhat: 'Adding the app does not install the program, and it is not on this Mac yet. Install downloads the latest release from GitHub to',
         ocuAddedNotInstalled: 'Added, but the program is not installed yet',
         ocuReady: 'Installed at {path}. Running bots that use it pick it up now; make sure DeepSeek Harness has Accessibility permission.',
-        imagesOff: 'Turned off',
-        imagesRestart: 'Restart needed',
-        imagesBlurb: 'Comes from the Harness plugin @kadaliao/dsh-images: one install serves every bot.',
-        imagesInstallTitle: 'Install Images',
-        imagesInstallWhat: 'Harness’s plugin manager installs the latest release from npm:',
-        imagesSetUp: 'Then open the Images panel in the sidebar and choose the image model under Settings.',
-        imagesNoManager: 'No plugin manager is at hand here. On the Plugins page of Harness, install',
-        imagesOffTitle: 'Installed, but turned off in Harness',
-        imagesTurnOn: 'Turn on',
-        imagesOffWhat: 'Turning it on brings its generate_image tool back for every bot.',
-        imagesRestartTitle: 'Installed. Restart DeepSeek Harness to load it',
-        imagesInstallDone: 'Images{version} installed',
-        imagesInstallRestart: 'Images{version} installed. Restart DeepSeek Harness to load it.',
-        imagesReady: 'Every bot can draw now, and a bot’s Profile page can draw its avatar. The image model is chosen in the Images panel, under Settings.',
-        imagesReadyOff: 'Installed, but drawing is off for this bot: Add turns it on.',
         add: 'Add',
         added: 'Added',
         appAdded: '{name} added.',
@@ -11678,17 +11164,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         reimport: "Imported · import again to update",
         skillNameTaken: "This bot already has a skill named “{name}”.",
         importLocal: "Add from a folder",
-        importMagpie: "Add from Magpie",
-        magpiePickerTitle: "Add skills from Magpie",
-        magpieHint: "The skills in Magpie's library on this machine. Magpie still manages them: install, update and remove them there.",
-        magpieNote: "Linked, never copied: when Magpie updates a skill, the bot uses the new version.",
-        magpieAgents: "Magpie gives it to: {list}",
-        magpieNoAgent: "Magpie gives it to no agent yet",
-        magpieFailed: "Could not read Magpie's skill library.",
-        readingMagpie: "Reading Magpie's library…",
-        magpieManaged: "Managed in Magpie",
-        magpieLinkedHint: "Read from Magpie's library each time; update or remove it in Magpie.",
-        src_magpie: "Magpie",
         localPickerTitle: "Add skills from a local folder",
         localHint: "Pick a skill folder (one with a SKILL.md), or a folder that holds several.",
         localNote: "Linked, never copied: edit the folder and the bot uses the new version.",
@@ -12417,10 +11892,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         md_wrap: '自动换行',
         md_unwrap: '不换行',
         md_footnotes: '脚注',
-        link_play: '播放视频',
-        link_open: '打开原帖',
-        link_followers: '关注者',
-        link_following: '正在关注',
         kind_dm: '私信',
         kind_user: '请求',
         kind_reply: '回复',
@@ -12435,7 +11906,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         elapsedS: '{s} 秒',
         elapsedM: '{m} 分 {s} 秒',
         elapsedH: '{h} 小时 {m} 分',
-        avatarDrawing: '正在画新头像…',
         act_thinking: '思考中',
         act_writing: '正在写回复',
         act_run: '运行 {detail}',
@@ -12575,14 +12045,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         avatarLetters: '字母',
         avatarLettersHint: '最多 2 个。留空则用名字生成的「{letters}」。',
         avatarPicture: '图片',
-        generateAi: 'AI 生成',
-        generate: '生成',
-        generateStyleHint: '可选的风格说明——画面会根据 Bot 的名字、简介和人设来画。',
-        generateStylePlaceholder: '例如：水彩小狐狸、扁平图标、像素风',
-        generatingAvatar: '生成中…（最多约一分钟）',
-        avatarGenerated: '新头像已生成。',
-        avatarGenFailed: 'AI 头像生成失败：{reason}',
-        imageGenMissing: '安装「图片」插件后可用 AI 生成头像（「应用」页的推荐里可以一键安装）',
         avatarType: '请使用 PNG、JPEG、WebP 或 GIF 图片。',
         avatarSize: '图片超过 2 MB。',
         avatarReadFailed: '读不了这个文件。',
@@ -12763,21 +12225,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         ocuInstallWhat: '「添加」不会安装程序，它还没装到这台 Mac。一键安装会从 GitHub 下载最新版到',
         ocuAddedNotInstalled: '已添加，但程序还没安装',
         ocuReady: '已安装在 {path}。用它的 Bot 会立即用上；请确认 DeepSeek Harness 已有“辅助功能”权限。',
-        imagesOff: '已关闭',
-        imagesRestart: '需要重启',
-        imagesBlurb: '由 Harness 插件 @kadaliao/dsh-images 提供，装一次所有 Bot 都能用。',
-        imagesInstallTitle: '安装图片插件',
-        imagesInstallWhat: '一键安装会让 Harness 的插件管理器从 npm 装上最新版：',
-        imagesSetUp: '装好后打开左侧栏的「图片」面板，在「设置」里选好生图模型。',
-        imagesNoManager: '这里用不了插件管理器。请到 Harness 的「插件」页安装',
-        imagesOffTitle: '已安装，但在 Harness 里被关闭了',
-        imagesTurnOn: '打开',
-        imagesOffWhat: '打开后，所有 Bot 都能重新用上它的 generate_image 工具。',
-        imagesRestartTitle: '已安装，重启 DeepSeek Harness 后生效',
-        imagesInstallDone: '图片插件{version} 已安装',
-        imagesInstallRestart: '图片插件{version} 已安装，重启 DeepSeek Harness 后生效。',
-        imagesReady: '现在每个 Bot 都能画图，Bot 的资料页也能画 AI 头像。生图模型在「图片」面板的「设置」里选。',
-        imagesReadyOff: '已安装，但这个 Bot 的画图能力关着：点「添加」打开。',
         add: '添加',
         added: '已添加',
         appAdded: '已添加 {name}。',
@@ -12950,17 +12397,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         reimport: "已导入 · 再次导入可更新",
         skillNameTaken: "这个 Bot 已经有名为“{name}”的技能。",
         importLocal: "从本地文件夹添加",
-        importMagpie: "从 Magpie 添加",
-        magpiePickerTitle: "从 Magpie 添加技能",
-        magpieHint: "本机 Magpie 技能库里的技能。它们仍由 Magpie 管理：安装、更新和删除都在 Magpie 里做。",
-        magpieNote: "只引用、不复制：Magpie 更新了技能，Bot 就用新的。",
-        magpieAgents: "Magpie 已分发给：{list}",
-        magpieNoAgent: "Magpie 还没有分发给任何 agent",
-        magpieFailed: "读不到 Magpie 的技能库。",
-        readingMagpie: "正在读取 Magpie 技能库…",
-        magpieManaged: "由 Magpie 管理",
-        magpieLinkedHint: "每次都从 Magpie 技能库读取，要更新或删除请在 Magpie 里操作。",
-        src_magpie: "Magpie",
         localPickerTitle: "从本地文件夹添加技能",
         localHint: "选一个技能文件夹（里面有 SKILL.md），或者一个装着多个技能的文件夹。",
         localNote: "只引用、不复制：改了原文件夹，Bot 就用新的。",
@@ -13616,837 +13052,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       return template.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ''));
     }
 
-    // >>> kadaliao-dsh-updates
-    // Update reminders shared by every @kadaliao/dsh-* plugin. The canonical copy is shared/updates.js in
-    // kadaliao/dsh-plugins, and `node scripts/sync-updates.mjs` there writes it into each plugin's client.js:
-    // edit it there, not here.
-    //
-    // Each plugin checks only itself: once when it loads, and again when its view opens. It asks Harness's plugin
-    // manager whether a newer version is out (`listVersions`, the same check as its Plugins page). A newer one shows
-    // as a bar across the top of the view, which `opens(View)` wraps (the plugin's panel, Prompt EN's vocabulary
-    // tab), and as an 「更新」 mark on the plugin's sidebar entry, which `marks(Glyph)` wraps (a dot while the sidebar
-    // is folded to its icon rail). Update runs Harness's `updateBundle`: the new version is checked first, and a
-    // failed install puts the old one back. Nothing runs on a timer.
-    //
-    // A plugin that updates itself is removed mid-update, and Harness closes its view with it; its new client half
-    // then loads in place. What the update is doing lives on `window.__kadaliaoDshSelfUpdate`, where the copy that
-    // comes next finds it, opens the view again (`options.reopen`) and says how it went. Copies of other versions
-    // share it, so its shape only grows:
-    //   handoff = { phases: { [name]: { step, from, to, requestId, title, icon, reopen, ... } }, listeners: Set<() => void> }
-    //
-    // `About` is the plugin's version and a link to its repository, for the plugin to put beside its title.
-    // `options.version` is the client half's own version (test/updates.test.mjs keeps it equal to package.json);
-    // the repository is https://github.com/kadaliao/<package name> unless `options.repo` says otherwise.
-    function kadaliaoUpdates(ctx, options) {
-      const HANDOFF_KEY = '__kadaliaoDshSelfUpdate';
-      const SNOOZE_MS = 24 * 3600e3;
-      // A version is offered once it has been public this long: npm can list a version minutes before it serves the tarball.
-      const SETTLE_MS = 10 * 60e3;
-      // Opening the view again this soon reuses the last answer instead of asking the registry again.
-      const REUSE_MS = 60e3;
-      const DONE_HIDE_MS = 15e3;
-      const ACTIVE = new Set(['checking', 'removing', 'installing', 'restoring']);
-      const React = options.React;
-      const h = React.createElement;
-      const { useEffect, useState } = React;
-      const self = String(options.name);
-      const STORE_KEY = `kadaliao-dsh-update:${self}`;
-      const VERSION = typeof options.version === 'string' ? options.version : '';
-      const REPO = typeof options.repo === 'string' && options.repo !== ''
-        ? options.repo
-        : `https://github.com/kadaliao/${self.replace(/^@[^/]+\//, '')}`;
-      const now = typeof options.now === 'function' ? options.now : () => Date.now();
-      const g = typeof window === 'object' && window !== null ? window : globalThis;
-
-      const DICTIONARY = {
-        en: {
-          title: '{name} {version} is available',
-          versions: '{from} → {to}',
-          released: 'released {date}',
-          update: 'Update',
-          retry: 'Try again',
-          later: 'Later',
-          skip: 'Skip this version',
-          close: 'Close',
-          details: 'Open in Plugins',
-          checking: 'Checking {version}…',
-          removing: 'Removing {version}…',
-          installing: 'Installing {version}…',
-          restoring: 'Putting {version} back…',
-          reloads: '{name} closes while it updates and opens again once the new version is in.',
-          done: '{name} is updated to {version}.',
-          doneRestart: '{name} is updated to {version}. Restart DeepSeek Harness to use it.',
-          failed: 'Not updated: {reason}',
-          failedRestored: 'Not updated, {version} is back: {reason}',
-          failedRemoved: 'Not updated, and {version} could not be put back. Install it again from Plugins.',
-          unknown: 'No answer from Harness; check Plugins to see which version is installed.',
-          aboutVersion: 'Version {version}',
-          aboutSource: 'Source code on GitHub',
-          markOffer: 'Update',
-          markRunning: 'Updating',
-          markFailed: 'Failed',
-          markRestart: 'Restart',
-        },
-        zh: {
-          title: '{name} 有新版本 {version}',
-          versions: '{from} → {to}',
-          released: '{date} 发布',
-          update: '更新',
-          retry: '再试一次',
-          later: '稍后',
-          skip: '跳过此版本',
-          close: '关闭',
-          details: '在插件页查看',
-          checking: '正在检查 {version}…',
-          removing: '正在移除 {version}…',
-          installing: '正在安装 {version}…',
-          restoring: '正在装回 {version}…',
-          reloads: '更新时{name}会先关闭，装好后自动重新打开。',
-          done: '{name} 已更新到 {version}。',
-          doneRestart: '{name} 已更新到 {version}，重启 DeepSeek Harness 后生效。',
-          failed: '没有更新：{reason}',
-          failedRestored: '没有更新，已装回 {version}：{reason}',
-          failedRemoved: '没有更新，{version} 也没能装回。请到「插件」里重新安装。',
-          unknown: 'Harness 没有回音，请到「插件」里看看装的是哪个版本。',
-          aboutVersion: '版本 {version}',
-          aboutSource: '在 GitHub 上查看源码',
-          markOffer: '更新',
-          markRunning: '更新中',
-          markFailed: '更新失败',
-          markRestart: '待重启',
-        },
-      };
-
-      // The words stay out of the plugin's own dictionary: Harness's locale picks between two strings, which says the language.
-      function language() {
-        try {
-          if (typeof ctx.locale?.resolveText === 'function') {
-            const lang = ctx.locale.resolveText({ en: 'en', zh: 'zh' });
-            if (lang === 'zh' || lang === 'en') return lang;
-          }
-        } catch {
-          // The page's language below.
-        }
-        const lang = String(g.document?.documentElement?.lang || g.navigator?.language || 'en').toLowerCase();
-        return lang.startsWith('zh') ? 'zh' : 'en';
-      }
-
-      function say(key, params) {
-        const template = DICTIONARY[language()][key] ?? DICTIONARY.en[key] ?? key;
-        return params ? template.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? '')) : template;
-      }
-
-      // --- what this copy knows, and what outlives it ---------------------------------------------
-
-      /** This copy's own view of the plugin: the Remote it may use, the last offer, and whether the view is open. */
-      const local = { remote: null, offer: null, checking: false, checkedAt: 0, viewing: 0 };
-      const renders = new Set();
-
-      const handoff = (() => {
-        let current = g[HANDOFF_KEY];
-        if (current === null || typeof current !== 'object' || current.phases === null || typeof current.phases !== 'object') {
-          current = { phases: {}, listeners: new Set() };
-          try {
-            g[HANDOFF_KEY] = current;
-          } catch {
-            // A frozen global keeps the update to this copy.
-          }
-        }
-        if (!(current.listeners instanceof Set)) current.listeners = new Set();
-        return current;
-      })();
-
-      function notify() {
-        for (const render of [...renders]) {
-          try {
-            render();
-          } catch {
-            // One view failing leaves the others.
-          }
-        }
-      }
-
-      /** Every copy alive redraws: an update a removed copy started ends in the copy that replaced it. */
-      function emit() {
-        for (const listener of [...handoff.listeners]) {
-          try {
-            listener();
-          } catch {
-            // As above.
-          }
-        }
-        if (!handoff.listeners.has(notify)) notify();
-      }
-
-      function phaseOf() {
-        const phase = handoff.phases[self];
-        return phase !== null && typeof phase === 'object' ? phase : undefined;
-      }
-
-      function setPhase(phase) {
-        if (phase === undefined) delete handoff.phases[self];
-        else handoff.phases[self] = phase;
-        emit();
-      }
-
-      // --- what this browser remembers -------------------------------------------------------------
-
-      function emptyStore() {
-        return { v: 1, snoozed: null, snoozedUntil: 0, skipped: null };
-      }
-
-      function readStore() {
-        try {
-          const raw = g.localStorage?.getItem(STORE_KEY);
-          const value = raw ? JSON.parse(raw) : null;
-          if (value !== null && typeof value === 'object' && value.v === 1) return { ...emptyStore(), ...value };
-        } catch {
-          // A private window or a blocked store remembers nothing.
-        }
-        return emptyStore();
-      }
-
-      function writeStore(change) {
-        const next = { ...readStore(), ...change, v: 1 };
-        try {
-          g.localStorage?.setItem(STORE_KEY, JSON.stringify(next));
-        } catch {
-          // As above.
-        }
-        return next;
-      }
-
-      // --- reading Harness's answers ---------------------------------------------------------------
-
-      function messageOf(error) {
-        if (error instanceof Error) return error.message;
-        return typeof error === 'string' ? error : 'unknown error';
-      }
-
-      /** A Remote answer `{ ok, value }` or `{ ok: false, error }`; a bare value passes through. */
-      function unwrap(answer) {
-        if (answer !== null && typeof answer === 'object' && typeof answer.ok === 'boolean') {
-          return answer.ok ? { ok: true, value: answer.value } : { ok: false, message: answer.error?.message ?? 'refused' };
-        }
-        return { ok: true, value: answer };
-      }
-
-      async function call(remote, method, ...args) {
-        try {
-          const fn = remote?.pluginManager?.[method];
-          if (typeof fn !== 'function') return { ok: false, message: `pluginManager.${method} is missing` };
-          return unwrap(await fn.apply(remote.pluginManager, args));
-        } catch (error) {
-          return { ok: false, message: messageOf(error) };
-        }
-      }
-
-      function installable(version) {
-        return version !== null && typeof version === 'object' && typeof version.version === 'string'
-          && version.bundle === true && version.incompatible === undefined && version.deprecated === undefined && version.prerelease !== true;
-      }
-
-      function settled(version, at) {
-        const published = typeof version.publishedAt === 'string' ? Date.parse(version.publishedAt) : NaN;
-        return !Number.isFinite(published) || published + SETTLE_MS <= at;
-      }
-
-      /** The newest version worth offering from a listing (newest first, all newer than the installed one). */
-      function choose(list, at) {
-        if (list === null || typeof list !== 'object' || list.status !== 'listed' || !Array.isArray(list.versions)) return undefined;
-        return list.versions.find((version) => installable(version) && settled(version, at));
-      }
-
-      /** This plugin as Harness lists it: null when the list could not be read, undefined when it is not there. */
-      async function mine(remote) {
-        const answer = await call(remote, 'listBundles');
-        if (!answer.ok || !Array.isArray(answer.value)) return null;
-        return answer.value.find((bundle) => bundle !== null && typeof bundle === 'object' && bundle.name === self && bundle.installed !== false);
-      }
-
-      /** What is installed settles an update whose answer was lost, and retires an offer another surface applied. */
-      function settleWith(bundle) {
-        const version = typeof bundle?.version === 'string' ? bundle.version : undefined;
-        const phase = phaseOf();
-        if (phase !== undefined && (ACTIVE.has(phase.step) || phase.step === 'unknown') && version === phase.to) setPhase({ ...phase, step: 'done' });
-        if (local.offer !== null && local.offer.installed !== version) {
-          local.offer = null;
-          local.checkedAt = 0;
-        }
-      }
-
-      async function check(remote) {
-        if (local.checking) return;
-        local.checking = true;
-        try {
-          const bundle = await mine(remote);
-          // An unreadable list is asked again the next time the view opens.
-          if (bundle === null) return;
-          settleWith(bundle);
-          // Only a copy installed from a registry and switched on is offered updates; a folder or Git install is not.
-          if (bundle === undefined || bundle.update !== 'registry' || bundle.enabled === false || typeof bundle.version !== 'string') {
-            local.offer = null;
-            local.checkedAt = now();
-            return;
-          }
-          const answer = await call(remote, 'listVersions', self, {});
-          if (!answer.ok || answer.value?.status !== 'listed') return;
-          const chosen = choose(answer.value, now());
-          local.offer = chosen === undefined
-            ? null
-            : {
-              name: self,
-              title: bundle.meta?.title ?? null,
-              icon: typeof bundle.meta?.icon === 'string' ? bundle.meta.icon : null,
-              installed: typeof answer.value.installed === 'string' ? answer.value.installed : bundle.version,
-              version: chosen.version,
-              publishedAt: typeof chosen.publishedAt === 'string' ? chosen.publishedAt : null,
-              registry: answer.value.registry === undefined ? null : answer.value.registry,
-            };
-          local.checkedAt = now();
-        } finally {
-          local.checking = false;
-          emit();
-        }
-      }
-
-      /** Ask unless an answer from the last minute stands. */
-      function lookNow() {
-        if (local.remote === null || local.checking || now() - local.checkedAt < REUSE_MS) return;
-        void check(local.remote).catch(() => {});
-      }
-
-      /** Ask again when the view is open and the last answer is older than a minute. */
-      function maybeCheck() {
-        if (local.viewing > 0) lookNow();
-      }
-
-      async function revalidate(remote) {
-        const bundle = await mine(remote);
-        if (bundle === null) return;
-        settleWith(bundle);
-        emit();
-        maybeCheck();
-      }
-
-      /** The view opened: check, and return what closing it does. */
-      function opened() {
-        local.viewing += 1;
-        maybeCheck();
-        let open = true;
-        return () => {
-          if (!open) return;
-          open = false;
-          local.viewing = Math.max(0, local.viewing - 1);
-        };
-      }
-
-      function uuid() {
-        try {
-          if (typeof g.crypto?.randomUUID === 'function') return g.crypto.randomUUID();
-        } catch {
-          // An insecure context has no randomUUID.
-        }
-        const bytes = new Uint8Array(16);
-        try {
-          g.crypto.getRandomValues(bytes);
-        } catch {
-          for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-        }
-        bytes[6] = (bytes[6] & 0x0f) | 0x40;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-      }
-
-      function isApplied(result) {
-        const application = result?.application;
-        return application === 'applied' || application === 'overridden' || application === 'restart-required';
-      }
-
-      /** How an update ended, as the bar says it. */
-      function outcomeOf(answer, from) {
-        if (!answer.ok) return { step: 'unknown', reason: answer.message };
-        const value = answer.value ?? {};
-        const result = value.result ?? {};
-        if (isApplied(result)) return { step: 'done', restart: result.application === 'restart-required' };
-        const reason = String(result.error?.diagnostic || result.error?.code || result.application || 'failed').trim();
-        if (value.restore === undefined) return { step: 'failed', reason, kept: true };
-        if (isApplied(value.restore)) return { step: 'failed', reason, restored: true, from };
-        return { step: 'failed', reason, removed: true, from };
-      }
-
-      async function update() {
-        const remote = local.remote;
-        const offer = local.offer;
-        const phase = phaseOf();
-        if (remote === null || offer === null || (phase !== undefined && (ACTIVE.has(phase.step) || phase.step === 'done'))) return;
-        const requestId = uuid();
-        // Harness closes the view when it removes this version; the copy that comes next opens it again.
-        setPhase({ step: 'checking', from: offer.installed, to: offer.version, requestId, title: offer.title, icon: offer.icon, reopen: local.viewing > 0 });
-        const answer = await call(remote, 'updateBundle', self, offer.version, { registry: offer.registry, requestId });
-        const outcome = outcomeOf(answer, offer.installed);
-        const current = phaseOf();
-        // Closed meanwhile, or a lost answer arriving after what is installed already said it worked.
-        if (current?.requestId !== requestId || (outcome.step === 'unknown' && current.step === 'done')) return;
-        setPhase({ ...current, ...outcome });
-        if (outcome.step === 'done' && local.offer?.version === offer.version) local.offer = null;
-        // A lost answer is settled by what is installed now.
-        if (outcome.step === 'unknown' && local.remote !== null) await revalidate(local.remote);
-      }
-
-      function progress(event) {
-        const phase = phaseOf();
-        if (event === null || typeof event !== 'object' || typeof event.step !== 'string' || phase === undefined) return;
-        if (phase.requestId === event.requestId && ACTIVE.has(phase.step)) setPhase({ ...phase, step: event.step });
-      }
-
-      /** What the bar shows, if anything. */
-      function shown() {
-        const phase = phaseOf();
-        if (phase !== undefined) return { phase, offer: local.offer };
-        const offer = local.offer;
-        if (offer === null) return null;
-        const store = readStore();
-        if (store.skipped === offer.version) return null;
-        if (store.snoozed === offer.version && now() < store.snoozedUntil) return null;
-        return { phase: undefined, offer };
-      }
-
-      /** Forget how the last update ended; one still running stays. */
-      function close() {
-        const phase = phaseOf();
-        if (phase === undefined || ACTIVE.has(phase.step)) return;
-        if (phase.step === 'done' && local.offer?.version === phase.to) local.offer = null;
-        setPhase(undefined);
-      }
-
-      function later() {
-        const view = shown();
-        if (view === null || (view.phase !== undefined && ACTIVE.has(view.phase.step))) return;
-        close();
-        if (view.offer !== null) writeStore({ snoozed: view.offer.version, snoozedUntil: now() + SNOOZE_MS });
-        emit();
-      }
-
-      function skip() {
-        const view = shown();
-        if (view === null || view.offer === null || (view.phase !== undefined && ACTIVE.has(view.phase.step))) return;
-        close();
-        writeStore({ skipped: view.offer.version });
-        emit();
-      }
-
-      // --- the bar ---------------------------------------------------------------------------------
-
-      const C = {
-        tint: 'color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 8%, var(--dsw-alias-bg-layer-1, #fff))',
-        border: 'var(--dsw-alias-border-l1, rgba(0,0,0,.08))',
-        primary: 'var(--dsw-alias-label-primary, #1f2329)',
-        muted: 'var(--dsw-alias-label-secondary, #646a73)',
-        faint: 'var(--dsw-alias-label-tertiary, #8f959e)',
-        brand: 'var(--dsw-alias-brand-primary, #4d6bfe)',
-        onBrand: 'var(--dsw-alias-label-primary-foreground, #fff)',
-        ok: 'var(--dsw-alias-state-success-primary, #2ea121)',
-        error: 'var(--dsw-alias-state-error-primary, #d83931)',
-      };
-
-      function titleOf(title) {
-        if (title !== null && title !== undefined) {
-          try {
-            if (typeof ctx.locale?.resolveText === 'function') {
-              const text = ctx.locale.resolveText(title);
-              if (typeof text === 'string' && text !== '') return text;
-            }
-          } catch {
-            // The fallback below.
-          }
-          if (typeof title === 'string') return title;
-          if (typeof title === 'object') return title[language()] ?? title.en ?? self;
-        }
-        return self.replace(/^@kadaliao\/dsh-/, '');
-      }
-
-      function day(iso) {
-        const at = typeof iso === 'string' ? new Date(iso) : null;
-        if (at === null || Number.isNaN(at.getTime())) return null;
-        const pad = (n) => String(n).padStart(2, '0');
-        return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-      }
-
-      /** The line of a pnpm log that says what went wrong, else its last line, kept short; the whole log goes in the tooltip. */
-      function headline(text) {
-        const lines = String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-        const line = lines.find((l) => /\bERR_[A-Z0-9_]+|\bERR!|\berror\b/i.test(l)) ?? lines.at(-1) ?? '';
-        return line.length > 160 ? `${line.slice(0, 157)}…` : line;
-      }
-
-      function Btn({ kind, onClick, children, label }) {
-        const primary = kind === 'update';
-        return h(
-          'button',
-          {
-            type: 'button',
-            onClick,
-            'aria-label': label,
-            title: label,
-            'data-kadaliao-update-action': kind,
-            style: {
-              font: 'inherit',
-              fontSize: 12,
-              lineHeight: '18px',
-              padding: primary ? '3px 10px' : '3px 6px',
-              borderRadius: 6,
-              border: 0,
-              background: primary ? C.brand : 'transparent',
-              color: primary ? C.onBrand : C.muted,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-            },
-          },
-          children,
-        );
-      }
-
-      /** The bar's two lines: what it is about, and the detail under it. */
-      function lines(view, name) {
-        const { phase, offer } = view;
-        const to = phase?.to ?? offer?.version;
-        const date = offer === null ? null : day(offer.publishedAt);
-        const meta = offer === null ? null : [say('versions', { from: offer.installed, to: offer.version }), date === null ? null : say('released', { date })].filter(Boolean).join(' · ');
-        if (phase === undefined) return { head: say('title', { name, version: to }), detail: meta, tone: 'muted' };
-        if (ACTIVE.has(phase.step)) {
-          const version = phase.step === 'restoring' || phase.step === 'removing' ? phase.from : phase.to;
-          return { head: say(phase.step, { version }), detail: say('reloads', { name }), tone: 'muted' };
-        }
-        if (phase.step === 'done') return { head: say(phase.restart ? 'doneRestart' : 'done', { name, version: phase.to }), detail: null, tone: 'ok' };
-        const head = say('title', { name, version: to });
-        if (phase.step === 'unknown') return { head, detail: say('unknown'), tone: 'error', full: phase.reason };
-        if (phase.removed) return { head, detail: say('failedRemoved', { version: phase.from }), tone: 'error', full: phase.reason };
-        if (phase.restored) return { head, detail: say('failedRestored', { version: phase.from, reason: headline(phase.reason) }), tone: 'error', full: phase.reason };
-        return { head, detail: say('failed', { reason: headline(phase.reason) }), tone: 'error', full: phase.reason };
-      }
-
-      /** Draws the component again whenever what the bar or the mark shows may have changed. */
-      function useRedraw() {
-        const [, setTick] = useState(0);
-        useEffect(() => {
-          const render = () => setTick((n) => n + 1);
-          renders.add(render);
-          return () => {
-            renders.delete(render);
-          };
-        }, []);
-      }
-
-      function Bar() {
-        useRedraw();
-        const view = shown();
-        const done = view?.phase?.step === 'done';
-        useEffect(() => {
-          if (!done) return undefined;
-          const timer = setTimeout(close, DONE_HIDE_MS);
-          return () => clearTimeout(timer);
-        }, [done]);
-        if (view === null) return null;
-        const { phase, offer } = view;
-        const name = titleOf(phase?.title ?? offer?.title);
-        const icon = phase?.icon ?? offer?.icon ?? null;
-        const busy = phase !== undefined && ACTIVE.has(phase.step);
-        const text = lines(view, name);
-        const navigation = (() => {
-          try {
-            const face = ctx.get?.('pluginNavigation');
-            return typeof face?.openBundle === 'function' ? face : null;
-          } catch {
-            return null;
-          }
-        })();
-        const canUpdate = offer !== null && (phase === undefined || phase.step === 'failed' || phase.step === 'unknown');
-        const buttons = busy
-          ? []
-          : done
-            ? [h(Btn, { key: 'close', kind: 'close', onClick: close, label: say('close') }, '×')]
-            : [
-              canUpdate ? h(Btn, { key: 'update', kind: 'update', onClick: () => void update(), label: say(phase === undefined ? 'update' : 'retry') }, say(phase === undefined ? 'update' : 'retry')) : null,
-              h(Btn, { key: 'later', kind: 'later', onClick: later, label: say('later') }, say('later')),
-              offer !== null ? h(Btn, { key: 'skip', kind: 'skip', onClick: skip, label: say('skip') }, say('skip')) : null,
-            ].filter(Boolean);
-        return h(
-          'div',
-          {
-            role: 'status',
-            'aria-live': 'polite',
-            'data-kadaliao-update': phase?.step ?? 'offer',
-            style: {
-              display: 'flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '6px 10px',
-              padding: '8px 12px',
-              background: C.tint,
-              borderBottom: `1px solid ${C.border}`,
-              color: C.primary,
-              fontSize: 13,
-              lineHeight: '18px',
-              flexShrink: 0,
-              boxSizing: 'border-box',
-            },
-          },
-          icon ? h('img', { src: icon, alt: '', width: 20, height: 20, style: { width: 20, height: 20, borderRadius: 5, flexShrink: 0, objectFit: 'cover' } }) : null,
-          h(
-            'div',
-            { style: { flex: '1 1 180px', minWidth: 0 } },
-            h(
-              navigation ? 'button' : 'div',
-              navigation
-                ? {
-                  type: 'button',
-                  title: say('details'),
-                  onClick: () => navigation.openBundle(self),
-                  style: { font: 'inherit', fontWeight: 600, color: text.tone === 'ok' ? C.ok : C.primary, background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' },
-                }
-                : { style: { fontWeight: 600, color: text.tone === 'ok' ? C.ok : C.primary } },
-              text.head,
-            ),
-            text.detail === null
-              ? null
-              : h(
-                'div',
-                {
-                  'data-kadaliao-update-detail': '',
-                  title: text.full ?? undefined,
-                  style: { fontSize: 12, marginTop: 1, color: text.tone === 'error' ? C.error : C.muted, overflowWrap: 'anywhere' },
-                },
-                text.detail,
-              ),
-          ),
-          buttons.length === 0 ? null : h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, marginLeft: 'auto' } }, buttons),
-        );
-      }
-
-      const FRAME = { display: 'flex', flexDirection: 'column', height: '100%', width: '100%', minHeight: 0, minWidth: 0 };
-      const BODY = { flex: '1 1 0%', minHeight: 0, minWidth: 0, position: 'relative' };
-
-      /** The plugin's own view, with the bar above it; opening it is what checks. The frame never changes shape, so the view is not remounted when the bar comes and goes. */
-      function opens(View) {
-        if (View === null || View === undefined) return View;
-        return function KadaliaoUpdateFrame(props) {
-          useEffect(() => opened(), []);
-          return h('div', { 'data-kadaliao-update-frame': self, style: FRAME }, h(Bar, null), h('div', { style: BODY }, h(View, props)));
-        };
-      }
-
-      // --- the sidebar mark -----------------------------------------------------------------------------
-
-      /** What the plugin's sidebar entry says: an offer the bar would show, an update running or failed, or a restart owed. */
-      function markOf() {
-        const view = shown();
-        if (view === null) return null;
-        const { phase } = view;
-        if (phase === undefined) return 'offer';
-        if (ACTIVE.has(phase.step)) return 'running';
-        if (phase.step === 'failed' || phase.step === 'unknown') return 'failed';
-        return phase.step === 'done' && phase.restart ? 'restart' : null;
-      }
-
-      const MARK_WORD = { offer: 'markOffer', running: 'markRunning', failed: 'markFailed', restart: 'markRestart' };
-      const MARK_INK = 'var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary, #4d6bfe))';
-      // The pill sits at the right end of the row it is drawn in; a row is a button, which this makes its containing
-      // block. A sidebar row whose pin shows on hover moves the pill out of the pin's way.
-      const MARK_CSS = '\n'
-        + 'button:has([data-kadaliao-update-pill]){position:relative}\n'
-        + 'div:hover:has(> button + button) > button [data-kadaliao-update-pill],'
-        + 'div:has(> button + button):has(:focus-visible) > button [data-kadaliao-update-pill]{right:36px!important}\n';
-
-      function injectMarkStyle() {
-        const doc = g.document;
-        if (typeof doc?.createElement !== 'function' || doc.head === null || doc.head === undefined) return () => {};
-        const style = doc.createElement('style');
-        style.setAttribute('data-kadaliao-update-style', self);
-        style.textContent = MARK_CSS;
-        doc.head.appendChild(style);
-        return () => style.remove();
-      }
-
-      /**
-       * The plugin's sidebar glyph with the update mark beside it: a pill at the end of its row (「更新」, 「更新中」,
-       * 「更新失败」, 「待重启」) at the sidebar's 16px, a dot on the glyph on the folded rail's larger size. `options.pill`
-       * true or false fixes which; `options.style` adjusts the pill.
-       */
-      function marks(Glyph, markOptions) {
-        if (Glyph === null || Glyph === undefined) return Glyph;
-        const fixed = typeof markOptions?.pill === 'boolean' ? markOptions.pill : null;
-        const extra = markOptions?.style ?? null;
-        return function KadaliaoUpdateMark(props) {
-          useRedraw();
-          const glyph = h(Glyph, props);
-          const mark = markOf();
-          if (mark === null) return glyph;
-          const error = mark === 'failed';
-          const ink = error ? C.error : MARK_INK;
-          const pill = fixed ?? !(typeof props?.size === 'number' && props.size > 16);
-          if (pill) {
-            return h(
-              'span',
-              { 'data-kadaliao-update-mark': mark, style: { display: 'contents' } },
-              glyph,
-              h(
-                'span',
-                {
-                  'data-kadaliao-update-pill': self,
-                  style: {
-                    position: 'absolute',
-                    top: '50%',
-                    right: 8,
-                    transform: 'translateY(-50%)',
-                    padding: '0 7px',
-                    borderRadius: 9,
-                    background: `color-mix(in srgb, ${ink} 12%, transparent)`,
-                    color: ink,
-                    fontSize: 11,
-                    fontWeight: 400,
-                    lineHeight: '18px',
-                    whiteSpace: 'nowrap',
-                    pointerEvents: 'none',
-                    transition: 'right .12s ease',
-                    ...extra,
-                  },
-                },
-                say(MARK_WORD[mark]),
-              ),
-            );
-          }
-          return h(
-            'span',
-            { 'data-kadaliao-update-mark': mark, style: { position: 'relative', display: 'inline-flex' } },
-            glyph,
-            h('span', {
-              'data-kadaliao-update-dot': self,
-              title: say(MARK_WORD[mark]),
-              style: { position: 'absolute', top: -2, right: -3, width: 7, height: 7, borderRadius: '50%', background: ink, pointerEvents: 'none' },
-            }),
-          );
-        };
-      }
-
-      // --- version and repository -------------------------------------------------------------------
-
-      // GitHub's mark (Octicons mark-github), drawn in the text colour.
-      const GITHUB_MARK = 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z';
-
-      /** The plugin's version and a GitHub mark linking to its repository, small and muted; `style` overrides the colour or spacing. */
-      function About(props) {
-        const style = props?.style ?? null;
-        const size = typeof props?.size === 'number' ? props.size : 14;
-        return h(
-          'span',
-          {
-            'data-kadaliao-about': self,
-            style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, fontSize: 12, lineHeight: '16px', fontWeight: 400, color: C.faint, whiteSpace: 'nowrap', ...style },
-          },
-          VERSION === ''
-            ? null
-            : h('span', { 'data-kadaliao-version': VERSION, title: say('aboutVersion', { version: VERSION }), style: { fontVariantNumeric: 'tabular-nums', userSelect: 'text' } }, `v${VERSION}`),
-          h(
-            'a',
-            {
-              href: REPO,
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              title: say('aboutSource'),
-              'aria-label': say('aboutSource'),
-              'data-kadaliao-repo': REPO,
-              onClick: (event) => event?.stopPropagation?.(),
-              style: { display: 'inline-flex', alignItems: 'center', color: 'inherit', padding: 2, margin: -2, borderRadius: 4, textDecoration: 'none' },
-            },
-            h('svg', { viewBox: '0 0 16 16', width: size, height: size, fill: 'currentColor', 'aria-hidden': 'true', style: { display: 'block' } }, h('path', { d: GITHUB_MARK })),
-          ),
-        );
-      }
-
-      // --- joining ---------------------------------------------------------------------------------
-
-      const api = { opens, marks, markOf, opened, check, update, later, skip, close, shown, readStore, choose, outcomeOf, headline, local, handoff, About, version: VERSION, repo: REPO };
-      if (typeof ctx.effect === 'function') {
-        ctx.effect(() => injectMarkStyle(), `${self}: update mark style`);
-        ctx.effect(() => {
-          handoff.listeners.add(notify);
-          return () => {
-            handoff.listeners.delete(notify);
-          };
-        }, `${self}: update handoff`);
-      } else {
-        handoff.listeners.add(notify);
-      }
-      if (typeof ctx.inject !== 'function') return api;
-      const join = (scope) => {
-        const remote = scope.remote;
-        if (remote === null || typeof remote !== 'object' || typeof remote.pluginManager?.listBundles !== 'function') return undefined;
-        const offs = [];
-        const listen = (event, fn) => {
-          try {
-            const off = remote.$on?.(event, fn);
-            if (typeof off === 'function') offs.push(off);
-          } catch {
-            // A Remote without events still checks when the view opens.
-          }
-        };
-        local.remote = remote;
-        listen('plugin-manager/changed', () => void revalidate(remote).catch(() => {}));
-        listen('plugin-manager/update-state', progress);
-        // A copy that replaced one mid-update opens the view Harness closed and reads how it went. Any other copy checks
-        // once now, so the sidebar entry can say 「更新」 before the view is ever opened.
-        const phase = phaseOf();
-        if (phase !== undefined) {
-          if (phase.reopen === true) {
-            setPhase({ ...phase, reopen: false });
-            // After apply(ctx) has registered the view, which may still be running when this joins.
-            void Promise.resolve()
-              .then(() => {
-                if (typeof options.reopen === 'function') options.reopen();
-              })
-              .catch(() => {
-                // The view stays closed; the bar shows the next time it opens.
-              });
-          }
-          void revalidate(remote).catch(() => {});
-        } else {
-          lookNow();
-        }
-        emit();
-        return () => {
-          for (const off of offs.splice(0)) {
-            try {
-              off();
-            } catch {
-              // Already gone.
-            }
-          }
-          if (local.remote === remote) local.remote = null;
-          emit();
-        };
-      };
-      ctx.inject(['remote', 'remote.pluginManager', 'remoteAccess'], (scope) => {
-        const access = scope.remoteAccess;
-        if (access !== null && typeof access === 'object' && typeof access.whenAccess === 'function') {
-          // Only a Peer that may update plugins is told about updates; the owner always may.
-          return access.whenAccess('pluginManager/updateBundle', () => join(scope) ?? (() => {}));
-        }
-        return join(scope);
-      });
-      return api;
-    }
-    // <<< kadaliao-dsh-updates
 
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICTIONARY), 'bots: dictionaries');
-        // This plugin's update reminder, checked when its own view opens (see the block above).
-        const updates = kadaliaoUpdates(ctx, { React, name: '@kadaliao/dsh-bots', version: BOTS_VERSION, reopen: () => openPanel() });
-        About = updates.About;
         let bound = null;
         const tr = (key, params) => {
           try {
@@ -14658,8 +13268,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'bot_list', locale: NS }, withT(BotListView)));
         ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'bot_schedule', locale: NS }, withT(ScheduleView)));
         // The panel: an icon in the sidebar's panel row, and the main panel it opens.
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 31, label: () => tr('title') }, updates.marks(BotsGlyph)));
-        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, updates.opens(withT(BotsPanel))));
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 31, label: () => tr('title') }, BotsGlyph));
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, withT(BotsPanel)));
         // Which bot a conversation belongs to.
         ctx.slots.inject('conversation.session.header.utilities', () =>
           ctx.slots.register({ name: 'conversation.session.header.utilities', id: 'bots', key: 'bots', order: 40, locale: NS }, withT(SessionBadge)),

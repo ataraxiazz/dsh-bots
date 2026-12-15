@@ -292,9 +292,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noBots => 'No bots yet.';
 
   @override
-  String get avatarDrawing => 'Drawing a new avatar…';
-
-  @override
   String botsVersion(String version, String computer) {
     return 'Bots $version on $computer';
   }
@@ -1853,17 +1850,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get avatarFromPhotos => 'Choose a photo';
 
   @override
-  String get avatarGenerate => 'Draw with AI';
-
-  @override
-  String get avatarGenerated => 'New avatar drawn.';
-
-  @override
-  String avatarGenFailed(String reason) {
-    return 'Could not generate the avatar: $reason';
-  }
-
-  @override
   String get avatarLetters => 'Letters';
 
   @override
@@ -2306,17 +2292,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get generateStyleHint =>
-      'Optional style notes — the picture is drawn from the bot’s name, bio and persona.';
-
-  @override
-  String get generateStylePlaceholder =>
-      'e.g. watercolour fox, flat icon, pixel art';
-
-  @override
-  String get generatingAvatar => 'Generating… (up to a minute)';
-
-  @override
   String get getKey => 'Get key';
 
   @override
@@ -2385,10 +2360,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String hoursN(String n) {
     return '$n h';
   }
-
-  @override
-  String get imageGenMissing =>
-      'Install the Images plugin to generate avatars with AI (one click under Apps → Featured).';
 
   @override
   String get importAction => 'Import';

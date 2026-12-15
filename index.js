@@ -37,15 +37,14 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { createStore, initialsOf, slugify, SKILL_RE, PALETTE, MAX_SKILLS, MAX_SKILLS_ON } from './lib/store.mjs';
-import { catalog as appCatalog, CATEGORIES, IMAGES_PLUGIN, mcpConfigFor } from './lib/apps.mjs';
+import { catalog as appCatalog, CATEGORIES, mcpConfigFor } from './lib/apps.mjs';
 import { botsUsing, connectedApps, createAppStore, isChannelApp, MAX_CONNECTIONS, maskApp, unmaskApp } from './lib/app-store.mjs';
 import { planAppsMigration } from './lib/apps-migration.mjs';
 import { ABILITIES, denyFor } from './lib/abilities.mjs';
-import { SKILL_SOURCES, importGithubSkill, importUrlSkill, inMagpieLibrary, linkLocalSkill, listGithubSkills, listLocalSkills, listMagpieSkills, magpieLibraryDir, mergeImported, parseGithub, readLinkedSkill, resolveLocalPath } from './lib/skills.mjs';
+import { SKILL_SOURCES, importGithubSkill, importUrlSkill, linkLocalSkill, listGithubSkills, listLocalSkills, mergeImported, parseGithub, readLinkedSkill, resolveLocalPath } from './lib/skills.mjs';
 import { ADDED_LEADS, OLD_LEADS, TEAMS, namesBot, ownTeamView, teamIdFor, teamTiming, teamView } from './lib/teams.mjs';
 import { deskTasksOfLead, planLeadMigration, planTeamMigration } from './lib/team-migration.mjs';
 import { maskedApp, scanExternalMcp } from './lib/mcp-import.mjs';
-import { createUnfurler } from './lib/unfurl.mjs';
 import { isLogoName, withLogo } from './lib/logos.mjs';
 import { askNoticeText, CHANNEL_LABELS, channelEntry, channelIssue, createChannels, credentialsOf, threadNote, turnFailedText } from './lib/channels.mjs';
 import { clipLine, createActivity, scrub } from './lib/activity.mjs';
@@ -122,10 +121,6 @@ const PAIR_WINDOW_MS = 10 * 60_000;
 const PERSONA_SECTION = 'bots:persona';
 const PERSONA_ORDER = 50;
 const MAX_AVATAR = 2 * 1024 * 1024;
-/** Tries one avatar gets when the image service fails in a way that may pass. */
-const AVATAR_ATTEMPTS = 3;
-/** Errors from a gateway or the network rather than from the request itself. */
-export const TRANSIENT = /\b(408|409|429|500|502|503|504|520|522|524)\b|connection (lost|reset|closed)|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|fetch failed|could not reach|did not answer within|overloaded|temporarily/i;
 
 export const TOOL_NAMES = ['bot_list', 'bot_create', 'bot_update', 'bot_delete', 'bot_send_message', 'bot_reply', 'bot_recall', 'bot_ticket', 'bot_need', 'bot_schedule', 'bots_memory_save', 'bots_memory_forget', 'bots_memory_search'];
 /** Message ids of the plugin's own deliveries start with this, so a retry can tell it already delivered one. */
@@ -304,8 +299,6 @@ export function apply(ctx, config, deps = {}) {
   const slots = createSlots(settings.get().tickets.maxWorking);
   const prices = createPriceCatalog(dir, { enabled: deps.prices !== false, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const home = deps.home ?? homedir();
-  /** Where Magpie looks for its files (Bots 0.17.2): this home, and XDG_CONFIG_HOME for its command line. */
-  const magpieAt = { home, env: deps.env ?? process.env };
   const workdir = typeof cfg.workdir === 'string' && cfg.workdir.trim() ? cfg.workdir.trim() : join(homeDir(), 'bots', 'workspace');
   // What work belongs to (Bots 0.12): a request filed under a project is numbered there, and its tasks work in its folder.
   const projects = createProjects(dir, { now: nowMs, home });
@@ -3980,8 +3973,7 @@ export function apply(ctx, config, deps = {}) {
           const about = kind === 'agent-message' ? relayTickets(event.data) : [];
           // The files that came with a report it passes on go with what it says about it (Bots 0.22).
           if (about.length) notePresented(session.id, relayedFiles(event.data), { relayed: true });
-          // A note that a drawing the bot asked for ended is news for the person too, like a report.
-          const isReport = kind === 'agent-message' && (about.length > 0 || /^bots:(?:report|failed|ended|stalled|remind|avatar):/.test(id));
+          const isReport = kind === 'agent-message' && (about.length > 0 || /^bots:(?:report|failed|ended|stalled|remind):/.test(id));
           trigger.set(session.id, isReport ? 'report' : kind);
           answered.delete(session.id);
           const st = turnState.get(session.id) ?? { other: false, reports: new Set() };
@@ -4014,9 +4006,6 @@ export function apply(ctx, config, deps = {}) {
           const topicTitle = typed?.thread ? store.message(panelTopicOf(typed.thread))?.text : undefined;
           // A chat message adds its Thread to the turn's; a panel message its topic, or the panel (lib/threads.mjs).
           via = channels.noteUserMessage(session.id, bot, kind, said, { id, report: isReport, ...(typed?.thread ? { threadKey: typed.thread, origin: topicTitle ? { threadTitle: clip(topicTitle, 60).text } : {} } : {}) });
-          // A drawing's note: the answer goes to the chats the person asked for it in.
-          for (const o of drawingOrigins.get(id) ?? []) channels.noteInput(session.id, { threadKey: o.threadKey, origin: o });
-          drawingOrigins.delete(id);
           // What arrives in a topic or chat since bot_reply answered it needs an answer again.
           if (st.replied) for (const k of [typed?.thread, via?.threadKey, ...about.map((t) => t.origin?.threadKey)]) if (k) st.replied.delete(k);
           // A report's ticket came from a Thread: the answer to the person goes there (PLAN-0.8 §4.3).
@@ -4489,7 +4478,6 @@ export function apply(ctx, config, deps = {}) {
 
   // --- bot lifecycle helpers -----------------------------------------------------------
   async function removeBot(bot) {
-    dropDrawing(bot.id, 'deleted');
     try {
       for (const task of await schedulesOf(bot)) await schedule().edit({ id: task.id, action: 'delete' });
     } catch {
@@ -4560,235 +4548,12 @@ export function apply(ctx, config, deps = {}) {
     }
   }
 
-  // --- AI avatars, through the images plugin's generate_image tool ---------------------
-  const imageTool = () => {
-    try {
-      return ctx.tools?.get?.('generate_image');
-    } catch {
-      return undefined;
-    }
-  };
-  function imageGenAvailable() {
-    return Boolean(imageTool());
-  }
-  /**
-   * The Images plugin as the Apps tab features it: whether this Harness has it (`installed`), switched on
-   * (`enabled`), and its tool there to call now (`ready`). `canInstall`: Harness's plugin manager is at hand.
-   */
-  async function imagesState() {
-    const pm = service(ctx, 'pluginManager');
-    let row = null;
-    try {
-      row = typeof pm?.listBundles === 'function' ? ((await pm.listBundles()) ?? []).find((b) => b?.name === IMAGES_PLUGIN.package) ?? null : null;
-    } catch {
-      row = null;
-    }
-    const ready = imageGenAvailable();
-    const installed = ready || row?.installed === true;
-    return {
-      ...IMAGES_PLUGIN,
-      installed,
-      enabled: ready || (installed && row?.enabled === true),
-      ready,
-      version: typeof row?.version === 'string' ? row.version : '',
-      canInstall: typeof pm?.installBundle === 'function',
-    };
-  }
-  /** Why a change Harness's plugin manager made did not go through, in a sentence. */
-  function pluginChangeFailure(result) {
-    if (result?.application === 'cancelled') return 'the install took more than 5 minutes and was stopped';
-    if (result?.application === 'overridden') return 'another setting of this Harness keeps the plugin off; turn it on from the Plugins page';
-    if (result?.pendingBuilds?.length) return `the install waits for build scripts to be approved (${result.pendingBuilds.join(', ')}); install it from the Plugins page`;
-    const code = result?.error?.code ?? 'failed';
-    const detail = String(result?.error?.diagnostic ?? '').trim() || String(result?.packageResult?.output ?? '').trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' ');
-    return detail ? `${code}: ${detail.slice(0, 400)}` : code;
-  }
-  /**
-   * Install the Images plugin through Harness's plugin manager (the latest release, from the registry), or
-   * switch it back on when it is installed and off. `application`: `applied` when its tool is there now,
-   * `restart-required` when it loads at the next start of Harness.
-   */
-  async function installImages() {
-    const pm = service(ctx, 'pluginManager');
-    const before = await imagesState();
-    if (before.ready) return { ok: true, application: 'applied', version: before.version, images: before };
-    if (!before.canInstall) return { ok: false, reason: `no plugin manager is at hand here: install ${IMAGES_PLUGIN.package} from the Plugins page of Harness` };
-    let result = null;
-    if (!before.installed) {
-      const requestId = randomUUID();
-      const timer = setTimeout(() => void Promise.resolve().then(() => pm.cancelInstall?.(requestId)).catch(() => {}), 300_000);
-      try {
-        result = await pm.installBundle(IMAGES_PLUGIN.package, { requestId });
-      } finally {
-        clearTimeout(timer);
-      }
-    } else if (!before.enabled) {
-      result = await pm.setBundleEnabled(IMAGES_PLUGIN.package, true);
-    }
-    if (result && result.application !== 'applied' && result.application !== 'restart-required') return { ok: false, reason: pluginChangeFailure(result) };
-    const images = await imagesState();
-    // Installed and on, with its tool still missing: it loads when Harness starts again.
-    return { ok: true, application: images.ready ? 'applied' : 'restart-required', version: images.version || String(result?.version ?? ''), images };
-  }
-  /** The prompt an avatar is drawn from: who the bot is, as a flat, legible profile picture. */
-  function avatarPrompt(bot, extra) {
-    const who = [bot.name, bot.bio, bot.persona.split(/\n/)[0]].filter(Boolean).join(' — ').slice(0, 500);
-    return [
-      `A square profile avatar for an AI assistant character: ${who}.`,
-      extra ? `Style notes from the user: ${String(extra).slice(0, 400)}.` : 'Modern flat vector illustration, a friendly character or emblem centred, bold simple shapes, soft gradient background in one dominant colour, high contrast, no text, no letters, no watermark, no border.',
-      'It must read clearly at 32×32 pixels.',
-    ].join(' ');
-  }
-  /** Draw a picture for `bot` with the Images plugin's generate_image; its bytes and type. `signal` gives up on it. */
-  async function drawAvatar(bot, extra, signal) {
-    const tool = imageTool();
-    if (!tool) throw new Error('the Images plugin (generate_image) is not installed or turned off');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('the image service did not answer within 5 minutes')), 300_000);
-    const stop = () => controller.abort(signal?.reason ?? new Error('stopped'));
-    if (signal?.aborted) stop();
-    else signal?.addEventListener?.('abort', stop, { once: true });
-    let value;
-    try {
-      for (let attempt = 1; ; attempt += 1) {
-        try {
-          value = await tool.execute({ prompt: avatarPrompt(bot, extra), size: '1024x1024', n: 1 }, { signal: controller.signal });
-          break;
-        } catch (error) {
-          const message = String(error?.message ?? error);
-          // Gateways drop long image requests now and then; those are worth another try.
-          // Given up on (out of time, or replaced): why, rather than the tool's own abort message.
-          if (controller.signal.aborted) throw new Error(controller.signal.reason instanceof Error ? controller.signal.reason.message : message);
-          if (attempt >= AVATAR_ATTEMPTS || !TRANSIENT.test(message)) {
-            throw new Error(TRANSIENT.test(message) ? `the image service failed ${attempt} times in a row (${message}); try again in a moment` : message);
-          }
-          ctx.logger?.warn?.(`bots: avatar for @${bot.handle}, attempt ${attempt} failed: ${message}; retrying`);
-          await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
-        }
-      }
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener?.('abort', stop);
-    }
-    const path = value?.images?.[0]?.path;
-    const type = value?.images?.[0]?.mediaType;
-    if (!path || !/^image\/(png|jpeg|webp|gif)$/.test(String(type))) throw new Error('the image model returned no picture');
-    const bytes = readFileSync(path);
-    if (bytes.length > 8 * 1024 * 1024) throw new Error('the generated picture is too large');
-    return { bytes, type };
-  }
-
-  /**
-   * Drawings under way, by bot: only the latest asked for a bot counts. `sessionId`: the bot
-   * conversation that asked (it gets a note when the drawing ends), none for a person's own
-   * conversation or the panel (they wait for it). Kept in memory only: a restart drops them, and
-   * nobody hears of one dropped that way.
-   */
-  const drawings = new Map();
-  /** Message id of a drawing's note → the Threads of the turn that asked for it (the answer to the person goes there). */
-  const drawingOrigins = new Map();
-  /** One drawing whose outcome nobody waits for any more: an avatar change since replaced it. */
-  function dropDrawing(botId, by) {
-    const job = drawings.get(botId);
-    if (!job) return;
-    drawings.delete(botId);
-    job.droppedBy = by ?? 'panel';
-    job.controller.abort(new Error('replaced by a newer avatar change'));
-  }
-  /**
-   * Draw `bot`'s avatar: the drawing replaces any still under way for it, and its picture is saved
-   * when it is still the latest asked once it is ready. `job.done` resolves to the bot with its new
-   * picture, or rejects with why not (`dropped`: replaced meanwhile, or the bot is gone).
-   */
-  function startDrawing(bot, extra, { sessionId = null, by = null } = {}) {
-    dropDrawing(bot.id, sessionId ?? 'panel');
-    const job = { id: `a${randomUUID().replace(/-/g, '').slice(0, 12)}`, botId: bot.id, handle: bot.handle, name: bot.name, sessionId, by, at: nowMs(), controller: new AbortController() };
-    drawings.set(bot.id, job);
-    const current = () => drawings.get(bot.id) === job;
-    job.done = (async () => {
-      try {
-        const { bytes, type } = await drawAvatar(store.get(bot.id) ?? bot, extra, job.controller.signal);
-        const now = store.get(bot.id);
-        if (!current() || !now) throw Object.assign(new Error(now ? 'its avatar was changed meanwhile' : 'the bot was deleted'), { dropped: true });
-        return savePicture(now, bytes, type, 'ai');
-      } catch (error) {
-        if (error?.dropped || (current() && store.get(bot.id))) throw error;
-        throw Object.assign(new Error(store.get(bot.id) ? 'its avatar was changed meanwhile' : 'the bot was deleted'), { dropped: true });
-      } finally {
-        if (current()) drawings.delete(bot.id);
-      }
-    })();
-    return job;
-  }
-  /** Draw `bot`'s avatar and wait for it (the panel, a person's own conversation): the bot with its picture. */
-  async function generateAvatar(bot, extra) {
-    if (!imageTool()) throw new Error('the Images plugin (generate_image) is not installed or turned off');
-    try {
-      return await startDrawing(bot, extra).done;
-    } catch (error) {
-      throw new Error(error?.dropped ? `no picture was saved: ${error.message}` : String(error?.message ?? error));
-    }
-  }
-  /**
-   * A drawing a bot asked for goes on without it: the caller's turn goes on, and its conversation
-   * gets one note when the drawing ends (ready, or why not). A home takes it steered, so drawings that
-   * end together arrive together; a task's Session takes it like any message for its task (once it
-   * has a worker slot), unless the task has ended. A drawing replaced from the same conversation, or
-   * dropped by a restart, sends nothing.
-   */
-  function drawInBackground(bot, extra, caller) {
-    const job = startDrawing(bot, extra, { sessionId: caller.sessionId, by: caller.bot.id });
-    // The Threads of the asking turn: the note's answer goes back where the person asked.
-    const origins = (() => {
-      try {
-        return channels.replyPlan(caller.sessionId).origins.map(({ body: _b, tickets: _t, ...o }) => o).filter((o) => o.threadKey);
-      } catch {
-        return [];
-      }
-    })();
-    const who = `@${job.handle}`;
-    job.done.then(
-      (saved) => noteDrawing(job, origins, `[Avatar ready] The new avatar of ${who} (${saved?.name ?? job.name}) is ready and shows in Bots now. Tell the person if they are waiting for it.`),
-      (error) => {
-        const reason = String(error?.message ?? error).slice(0, 300);
-        if (!error?.dropped) return noteDrawing(job, origins, `[Avatar failed] The picture for ${who} could not be drawn: ${reason}. Its avatar is unchanged.`);
-        if (job.droppedBy !== job.sessionId) return noteDrawing(job, origins, `[Avatar dropped] The picture for ${who} was not used: ${reason}.`);
-        return undefined;
-      },
-    );
-    return job;
-  }
-  /** A drawing's note to the conversation that asked for it (`job.sessionId`): see `drawInBackground`. */
-  async function noteDrawing(job, origins, text) {
-    try {
-      const key = `avatar:${job.id}`;
-      const content = [{ type: 'text', text }];
-      const source = { kind: 'agent-message', form: 'relay' };
-      const t = ticketOf(job.sessionId);
-      if (t) {
-        const cur = tickets.get(t.id);
-        if (cur && !cur.ended && !cur.archivedAt) await toTicket(cur, { content, source, key });
-        return;
-      }
-      const asker = store.get(job.by);
-      if (!asker) return;
-      if (origins.length) {
-        drawingOrigins.set(`${MESSAGE_PREFIX}${key}`, origins);
-        // A note never delivered (Harness gone meanwhile) leaves nothing behind for long.
-        while (drawingOrigins.size > 200) drawingOrigins.delete(drawingOrigins.keys().next().value);
-      }
-      // The asking bot may have started a new topic since: the note goes to the conversation it has now.
-      await sendTo(await agentOf(asker), { content, source, mode: 'steer', key });
-    } catch (error) {
-      ctx.logger?.warn?.(`bots: the note about @${job.handle}'s avatar did not arrive: ${error?.message ?? error}`);
-    }
-  }
   /** Store `bytes` as the bot's picture avatar. */
-  function savePicture(bot, bytes, type, source) {
+  function savePicture(bot, bytes, type) {
     mkdirSync(join(dir, 'avatars'), { recursive: true });
     writeFileSync(join(dir, 'avatars', bot.id), bytes);
     writeFileSync(join(dir, 'avatars', `${bot.id}.type`), type);
-    return store.patch(bot.id, { avatar: { kind: 'image', ...(source ? { source } : {}), url: `${R}/avatar/${bot.id}?v=${Date.now().toString(36)}`, color: bot.avatar.color } });
+    return store.patch(bot.id, { avatar: { kind: 'image', url: `${R}/avatar/${bot.id}?v=${Date.now().toString(36)}`, color: bot.avatar.color } });
   }
   /** The image type of `bytes` by its first bytes: PNG, JPEG, WebP or GIF; else ''. */
   function pictureType(bytes) {
@@ -4819,43 +4584,16 @@ export function apply(ctx, config, deps = {}) {
     return store.patch(bot.id, { avatar: { kind: 'initials', color: bot.avatar.color } });
   }
   const AVATAR_PARAMS = {
-    avatar_prompt: {
-      type: 'string',
-      description:
-        'Draw a picture avatar with AI from this description of the look and style (e.g. "photorealistic portrait of a woman in her thirties, studio light"). Needs the Images plugin (the result says so when it is not available). Called from a bot\'s conversation, the drawing runs in the background: the call returns at once and a note arrives in this conversation when the picture is ready (or why it failed), so never wait or poll for it. A restart of Harness drops a drawing still under way, without a note.',
-    },
     avatar_file: { type: 'string', description: 'Absolute path of an image file on this computer (PNG, JPEG, WebP or GIF, at most 2 MB) to use as the avatar picture.' },
   };
-  /**
-   * Apply a tool's picture arguments to `bot`; the note says what happened (a failed drawing leaves
-   * the rest of the change in place). From a bot's conversation (`caller.bot`), a drawing runs in the
-   * background and the note says a message will come; from a person's own conversation it is awaited.
-   * Any other avatar change replaces a drawing still under way.
-   */
-  async function applyPicture(bot, args, caller = {}) {
-    const by = caller.sessionId ?? 'panel';
+  function applyPicture(bot, args) {
     if (typeof args.avatar_file === 'string' && args.avatar_file.trim()) {
       const saved = avatarFromFile(bot, args.avatar_file);
-      dropDrawing(bot.id, by);
       return { bot: saved, note: ' Its avatar is now that picture.' };
     }
-    if (typeof args.avatar_prompt === 'string' && args.avatar_prompt.trim()) {
-      if (!imageGenAvailable()) return { bot, note: ' No picture was drawn: AI avatars need the Images plugin (generate_image), which is not installed or is turned off. The user can install it in the Bots panel (the Apps page of any bot, under Featured) or from the Plugins page of Harness, or upload a picture on the bot\'s Profile page; avatar_file takes an image file.' };
-      if (caller.bot && caller.sessionId) {
-        drawInBackground(bot, args.avatar_prompt, caller);
-        return { bot, drawing: true, note: ' Its avatar picture is being drawn in the background (often a minute or more); the current avatar stays until then. A note arrives in this conversation when it is ready, or with the reason if it fails: do not wait or poll for it, carry on.' };
-      }
-      try {
-        return { bot: await generateAvatar(bot, args.avatar_prompt), note: ' Its avatar is now a picture drawn from that description.' };
-      } catch (error) {
-        return { bot, note: ` The picture could not be drawn: ${String(error?.message ?? error).slice(0, 300)}` };
-      }
-    }
     if (args.avatar_clear === true && bot.avatar.kind === 'image') {
-      dropDrawing(bot.id, by);
       return { bot: clearPicture(bot), note: ' Its avatar is back to letters.' };
     }
-    if (args.avatar_clear === true || args.initials || args.color) dropDrawing(bot.id, by);
     return { bot, note: '' };
   }
 
@@ -5070,8 +4808,7 @@ export function apply(ctx, config, deps = {}) {
       },
       output: { schema: anyValue, render: (_a, v) => text(v.text), presentationMeta: (_a, v) => lossless({ bot: v.bot }) },
       execute: async (args, exec) => {
-        const caller = actor(exec);
-        const by = caller.bot;
+        const by = actor(exec).bot;
         tooManySkills((args.skills ?? []).length);
         const tools = args.capabilities === undefined ? undefined : toolsForCapabilities(args.capabilities);
         const model = args.model === undefined ? undefined : await modelArg(args.model);
@@ -5090,13 +4827,13 @@ export function apply(ctx, config, deps = {}) {
           },
           { createdBy: by?.id ?? 'user' },
         );
-        const pic = await applyPicture(bot, args, caller);
+        const pic = applyPicture(bot, args);
         return { ok: true, text: `Created ${card(pic.bot)}. Message it with bot_send_message to @${bot.handle}.${pic.note}${offNote(args.skills, bot)}`, bot: face(pic.bot) };
       },
     }),
     defineTool({
       name: 'bot_update',
-      description: "Change a bot (yourself included): name, bio, persona, avatar (letters and colour, a picture drawn by AI, or an image file), skills, its team, make it the dispatcher, or make it its team's lead. Only the fields you pass change.",
+      description: "Change a bot (yourself included): name, bio, persona, avatar (letters and colour or an image file), skills, its team, make it the dispatcher, or make it its team's lead. Only the fields you pass change.",
       parameters: {
         bot: { type: 'string', required: true, description: '@handle, id or name of the bot.' },
         name: { type: 'string' },
@@ -5113,9 +4850,7 @@ export function apply(ctx, config, deps = {}) {
         lead: { type: 'boolean', description: "Only for a bot that is part of a team: true to make it the team's lead (the dispatcher hands the team's work to it, and it brings in its teammates), false to take that away (the dispatcher then hands each member its work)." },
       },
       output: { schema: anyValue, render: (_a, v) => text(v.text), presentationMeta: (_a, v) => lossless({ bot: v.bot }) },
-      execute: async (args, exec) => {
-        // A helper whose line cannot be traced still changes bots, as before; it waits for a drawing.
-        const caller = actorOf(exec);
+      execute: async (args) => {
         const bot = resolve(args.bot);
         const next = { id: bot.id };
         for (const k of ['name', 'bio', 'persona']) if (typeof args[k] === 'string') next[k] = args[k];
@@ -5135,7 +4870,7 @@ export function apply(ctx, config, deps = {}) {
           if (args.lead && (bot.role === 'primary' || next.role === 'primary')) throw new Error('the dispatcher leads no team: it hands out the work of all of them');
           next.lead = args.lead;
         }
-        const pic = await applyPicture(store.save(next), args, caller.restricted ? {} : caller);
+        const pic = applyPicture(store.save(next), args);
         const saved = pic.bot;
         return { ok: true, text: `Updated ${card(saved)}.${pic.note}${offNote(args.add_skills, saved)}`, bot: face(saved) };
       },
@@ -5808,11 +5543,6 @@ export function apply(ctx, config, deps = {}) {
       categories: CATEGORIES,
       abilities: ABILITIES.map((a) => ({ ...a, available: a.tools.filter((t) => toolRows.some((r) => r.name === t)) })),
       skillSources: SKILL_SOURCES,
-      // Magpie's skill library on this machine (Bots 0.17.2): the panel offers it as a source.
-      magpie: magpieLibraryDir(magpieAt) ? { root: magpieLibraryDir(magpieAt) } : null,
-      imageGen: imageGenAvailable(),
-      // The Images plugin, featured in the Apps tab beside Open Computer Use.
-      images: await imagesState(),
       tools: toolRows,
       models,
       defaultModel,
@@ -6389,10 +6119,10 @@ export function apply(ctx, config, deps = {}) {
       display: s.display,
     };
   }
-  /** A bot's live fields in state: what its home does now (`activity`), and a picture being drawn for it (`avatarPending`). */
+  /** Current activity in the bot’s home session. */
   function liveOf(b) {
     const now = activity.get(b.sessionId);
-    return { ...(now ? { activity: now } : {}), ...(drawings.has(b.id) ? { avatarPending: true } : {}) };
+    return now ? { activity: now } : {};
   }
   /** Task id → what its running Session does now, with the task's bot and title. */
   function taskActivity() {
@@ -6423,7 +6153,6 @@ export function apply(ctx, config, deps = {}) {
   }
 
   let ocuInstalling = false;
-  let imagesInstalling = false;
   // --- skills from elsewhere -------------------------------------------------------
   const skillDir = join(dir, 'skills');
   /** Import one skill (local folder, GitHub folder or URL) as a bot skill object, files kept under the cache. */
@@ -6432,8 +6161,7 @@ export function apply(ctx, config, deps = {}) {
     const id = `skill-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     if (typeof spec.local === 'string' && spec.local.trim() !== '') {
       const linked = linkLocalSkill(spec.local);
-      // A folder of Magpie's skill library says so (Bots 0.17.2), however it was picked.
-      return { id, source: 'import', enabled: true, ...linked, ...(inMagpieLibrary(linked.dir, magpieAt) ? { from: 'magpie' } : {}) };
+      return { id, source: 'import', enabled: true, ...linked };
     }
     const gh = spec.repo ? { ...parseGithub(spec.repo), ...(spec.path !== undefined ? { path: spec.path } : {}), ...(spec.ref ? { ref: spec.ref } : {}) } : parseGithub(spec.url ?? '');
     if (gh) {
@@ -6450,11 +6178,9 @@ export function apply(ctx, config, deps = {}) {
       if (typeof s.dir === 'string' && s.dir.startsWith(skillDir + sep) && !used.has(s.dir)) rmSync(s.dir, { recursive: true, force: true });
     }
   }
-  /** Folders on this machine where other agents keep skills, as one-click starting points; Magpie's library first. */
   function localSkillPlaces() {
     const home = homedir();
-    const magpie = magpieLibraryDir(magpieAt);
-    const others = [join(home, '.claude', 'skills'), join(home, '.codex', 'skills'), join(home, '.agents', 'skills')]
+    return [join(home, '.claude', 'skills'), join(home, '.codex', 'skills'), join(home, '.agents', 'skills')]
       .filter((p) => {
         try {
           return statSync(p).isDirectory();
@@ -6463,7 +6189,6 @@ export function apply(ctx, config, deps = {}) {
         }
       })
       .map((p) => ({ path: p, label: `~${p.slice(home.length)}` }));
-    return [...(magpie ? [{ path: magpie, label: 'Magpie', magpie: true }] : []), ...others];
   }
 
   // --- teams -------------------------------------------------------------------------
@@ -6833,7 +6558,6 @@ export function apply(ctx, config, deps = {}) {
     return hireTeam(team.id, lang, { only: [team.lead] });
   }
 
-  const unfurlLink = createUnfurler();
   const routes = {
     teams: { get: () => teamsView() },
     // The phone (Bots 0.24): the panel's Settings → Phone. `mobile/hello` and `mobile/claim` are answered by the
@@ -6946,16 +6670,6 @@ export function apply(ctx, config, deps = {}) {
         };
       },
     },
-    // The skills of Magpie's library, with the agents Magpie gives each to (Bots 0.17.2); imported as `{local}` links.
-    'skills/magpie': {
-      get: () => {
-        try {
-          return { ok: true, ...listMagpieSkills(magpieAt) };
-        } catch (error) {
-          return { ok: false, reason: error?.message ?? String(error) };
-        }
-      },
-    },
     'skills/local': {
       get: () => ({ places: localSkillPlaces() }),
       post: (body) => {
@@ -7063,8 +6777,6 @@ export function apply(ctx, config, deps = {}) {
     // The first read fills Harness skill descriptions for skills stored without one.
     state: { get: async () => (dshSkillInfo.size ? state() : dshSkills().then(state, state)) },
     catalog: { get: () => catalog() },
-    // A link preview card for the chat: YouTube, X posts, or any page's OpenGraph meta.
-    unfurl: { get: (url) => unfurlLink(url.searchParams.get('url') ?? '') },
     messages: { get: (url) => messagesView(url) },
     schedules: {
       get: async (url) => {
@@ -7151,22 +6863,13 @@ export function apply(ctx, config, deps = {}) {
         if (!m) return { ok: false, reason: 'send a PNG, JPEG, WebP or GIF image' };
         const bytes = Buffer.from(m[2], 'base64');
         if (bytes.length > MAX_AVATAR) return { ok: false, reason: 'the image is larger than 2 MB' };
-        dropDrawing(bot.id, 'panel');
         return { ok: true, bot: publicBot(savePicture(bot, bytes, m[1])) };
-      },
-    },
-    'avatar/generate': {
-      post: async (body) => {
-        const bot = store.get(String(body.id ?? ''));
-        if (!bot) return { ok: false, reason: 'no such bot' };
-        return { ok: true, bot: publicBot(await generateAvatar(bot, body.style)) };
       },
     },
     'avatar/clear': {
       post: (body) => {
         const bot = store.get(String(body.id ?? ''));
         if (!bot) return { ok: false, reason: 'no such bot' };
-        dropDrawing(bot.id, 'panel');
         return { ok: true, bot: publicBot(clearPicture(bot)) };
       },
     },
@@ -7188,17 +6891,6 @@ export function apply(ctx, config, deps = {}) {
           return { ok: true, version: result.version, path: result.path, ocu: { installed: true, path: result.path } };
         } finally {
           ocuInstalling = false;
-        }
-      },
-    },
-    'images/install': {
-      post: async () => {
-        if (imagesInstalling) return { ok: false, reason: 'an install is already running' };
-        imagesInstalling = true;
-        try {
-          return await installImages();
-        } finally {
-          imagesInstalling = false;
         }
       },
     },

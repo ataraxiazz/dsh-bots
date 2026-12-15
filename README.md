@@ -322,9 +322,6 @@ Bot 在普通的 Harness 会话里工作，所以 Harness 能做的它都能做�
   - **从 Harness 添加**：直接选你已经装好的技能（`~/.agents/skills`、`~/.dsh/skills` 等），引用而不复制，跟着更新；
   - **从 GitHub 导入**：一键浏览 Anthropic 官方技能，或粘贴任意 `owner/repo/path`，整个技能文件夹连脚本一起导入；
   - **从本地文件夹添加**：选本机的一个技能文件夹（或装着多个技能的文件夹，如 `~/.claude/skills`），只引用不复制，改了原文件夹就生效；
-  - **从 Magpie 添加**：本机有 [Magpie](https://usemagpie.ai) 技能库（`~/.config/magpie/library/skills`，命令行设了 `XDG_CONFIG_HOME` 时在那下面）才显示。
-    列出库里的技能，以及 Magpie 把每个分发给了哪些 agent。只引用不复制，Magpie 更新或修改了技能，bot 就用新的；安装、更新和删除都在 Magpie 里做。
-    技能卡片上标着 **Magpie**；
   - 同一个 bot 里技能不重名：已有的同名技能会跳过；从同一个 GitHub 文件夹再导入一次则原地更新；
   - 最多同时开 50 个技能（开着的每轮都在 bot 的提示里），总共最多放 200 个；超过 50 个时，新加的先关着；
   - **让 Bot 自己写**：一句话描述需求，bot 用 skill-creator 写好并保存到自己身上；
@@ -346,7 +343,7 @@ Bot 在普通的 Harness 会话里工作，所以 Harness 能做的它都能做�
 | 地图与本地 | 高德地图 🔑、百度地图 🔑 |
 | 自定义 | 任意本地（stdio）或远程（Streamable HTTP）MCP 服务 |
 
-  排在最前面的两个是默认推荐，都能一键安装：[Open Computer Use](#open-computer-use) 和[图片](#图片)。
+  应用库支持一键安装 [Open Computer Use](#open-computer-use)。
 
   ![应用](https://raw.githubusercontent.com/kadaliao/dsh-bots/main/docs/apps.png)
 
@@ -354,9 +351,7 @@ Bot 在普通的 Harness 会话里工作，所以 Harness 能做的它都能做�
 
 - **定时任务**：就是 Harness 的定时任务，也出现在「自动化」页面。Harness 没开着时错过的定时任务，下次启动时由 Harness 补跑，
   每个只补最近的那一次（这是 Harness 的规则，Bots 不另外补）；团队的定时任务多时，启动后会一下子开出好几个任务、用掉不少 token。
-- **AI 头像**：装了[图片插件](#图片)就能按 bot 的人设生成头像。bot 自己也能做：让调度员给团队换一批头像，
-  说清楚想要的样子就行，也可以指给它一张本地图片。bot 画头像是在后台进行的，不耽误它回你的话：画的时候头像上有一圈在转，
-  画好就换上；画好了（或没画成、为什么）bot 会收到通知并告诉你。Harness 重启会丢掉正在画的头像。
+- **头像**可使用文字和颜色，也可上传本地图片。
 - **图标**：应用库里每个应用都用它自己的官方 logo（有 App 的用 App Store 图标，没有的用官网或官方仓库里的 logo）。
   这些 logo 是各自所有者的商标，只用来标明是哪个服务。
 
@@ -683,16 +678,6 @@ Slack 走 Socket Mode：由 Harness 主动连到 Slack，电脑不需要公网�
 [open-computer-use](https://github.com/kadaliao/open-computer-use) 让 bot 通过无障碍树操作 macOS 应用。在「应用」里它的卡片上点「一键安装」，
 然后给 **DeepSeek Harness** 授予辅助功能权限并重启。
 
-## 图片
-
-[图片插件](https://github.com/kadaliao/dsh-images)（`@kadaliao/dsh-images`）给 bot 一个 `generate_image` 工具，用你供应商的生图模型画图、
-海报、动图，bot 的 AI 头像也靠它。它和 Open Computer Use 一样排在应用库最前面的推荐里。它是 Harness 插件，不是 MCP 服务，
-所以装一次所有 bot 都能用：在它的卡片上点「一键安装」，由 Harness 的插件管理器从 npm 装上（卡片显示「已关闭」时，点一下是把它重新打开）。
-装好后打开左侧栏的「图片」面板，在「设置」里选好生图模型。最新版发布才几个小时的话，Harness 可能先装上稍早的一版，
-之后图片插件自己会提醒更新。
-
-装好后每个 bot 都能画图，只派活的调度员除外。在 bot 资料页的「能力」里可以给某个 bot 关掉「AI 作图」；在它「连接」页的「添加新的应用」里，图片卡片上点「添加」再打开。
-
 ## 存储与外发
 
 - `~/.dsh/cache/bots/`（`bots.json`、`apps.json`、`channels.json` 和 `tickets.json` 只有你自己的账户能读）：`bots.json`（bot 和它们的连接）、`apps.json`（团队的应用，含填的 Key 和聊天 Bot Token）、`messages.jsonl`（时间线）、
@@ -714,7 +699,7 @@ Slack 走 Socket Mode：由 Harness 主动连到 Slack，电脑不需要公网�
   Bots 不读它的登录。会话也会存在那个程序自己的目录里（`~/.claude/projects/`、`~/.gemini/`），在它自己的会话列表里看得到。
   Harness 的工具通过只监听 127.0.0.1 的 MCP 服务提供，每次运行一个随机地址和令牌。Bots 只在 `cli-sessions.json` 里记下
   每个对话对应的会话 id。
-- 除了 bot 自身会话（你配置的模型）、记忆整理（把回合或任务的过程和 bot 的笔记发给 bot 的模型或记忆模型）、LiteLLM 价格表（每周从 GitHub 下载一次）、你连接的应用、生成头像时的图片模型、导入技能时访问 GitHub，
+- 除了 bot 自身会话（你配置的模型）、记忆整理（把回合或任务的过程和 bot 的笔记发给 bot 的模型或记忆模型）、LiteLLM 价格表（每周从 GitHub 下载一次）、你连接的应用、导入技能时访问 GitHub，
   以及连接聊天应用后访问飞书 / Lark、Telegram、Slack、Discord 的 API（给配对者的回复、正在输入提示、给陌生人的那一句提示；飞书还会被问到配对者的消息所回复的那条、所在的话题，或转发给 bot 的聊天记录；其中可能有别人的话，包括没配对的人，它们会随请求发给 bot 的模型，并和任务一起保存；配对者发给 bot 的消息里有图片或文件时，也会去飞书取下来，包括它回复的那条、所在话题和转发记录里的；文件存在共享工作区的 `chat-files/` 下），
   使用 GitHub Issues 时访问 GitHub API（读取所关注仓库里带标签的 issue 和评论，把 bot 的回复发成评论），
   以及打开手机通知后，经推送中转 `dshbots.cclsp.top` 把加密的通知交给苹果或 Google（中转和它们都只看到密文），不向外发送任何内容。
@@ -741,11 +726,7 @@ https://raw.githubusercontent.com/kadaliao/dsh-plugins/main/marketplace.json
 
 想用还没发布的最新代码，改用 Git spec `git+https://github.com/kadaliao/dsh-bots.git#main`。
 
-安装后刷新一次页面。想要画图和 AI 头像，再装上[图片插件](#图片)：在「应用」里它的卡片上一键安装。
-
-## 更新
-
-Harness 启动或窗口刷新时，插件会检查一次自己有没有新版本，每次打开Bots 面板时再检查一次（一分钟内再打开用上次的结果）；后台不定时检查。检查走 Harness 自己的插件管理，和「插件」页「版本」一栏是同一个检查，只向 npm 查询这一个包。有新版本时，左侧栏里Bots那一行的右边会出现「更新」两个字（侧边栏收起时是图标右上角的一个小圆点；正在更新、更新失败也在这里显示），面板顶部也会出现一条提示：点「更新」由 Harness 安装新版本，装之前先确认它和你的 Harness 兼容，装失败会把原来的版本装回去。更新时面板会先关闭，装好后自动重新打开。「稍后」一天内不再提醒，「跳过此版本」到下一个版本出来前不再提醒。从本地文件夹或 Git 装的不检查。
+安装后刷新一次页面。插件更新由 Harness 或本地安装来源管理。
 
 每个版本改了什么、升级后要做什么，见[更新日志](https://github.com/kadaliao/dsh-bots/blob/main/CHANGELOG.md)。
 

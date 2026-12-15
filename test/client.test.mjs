@@ -196,7 +196,6 @@ const CATALOG = {
     { id: 'life', en: 'Maps & everyday', zh: '地图与生活' },
     { id: 'custom', en: 'Custom', zh: '自定义' },
   ],
-  imageGen: true,
 
   tools: [
     { name: 'bash', description: 'Run a command.' },
@@ -433,7 +432,6 @@ function mockFetch(posts = []) {
     if (path.startsWith('/__dsh_bots/schedules')) return { ok: true, json: async () => ({ items: TASKS }) };
     if (path.startsWith('/__dsh_bots/teams')) return { ok: true, json: async () => TEAMS };
     if (path.startsWith('/__dsh_bots/skills/local')) return { ok: true, json: async () => ({ places: [{ path: '/home/me/.claude/skills', label: '~/.claude/skills' }] }) };
-    if (path.startsWith('/__dsh_bots/skills/magpie')) return { ok: true, json: async () => MAGPIE };
     if (path.startsWith('/__dsh_bots/skills/library')) return { ok: true, json: async () => LIBRARY };
     if (path.startsWith('/__dsh_bots/apps/external')) return { ok: true, json: async () => EXTERNAL };
     if (path.startsWith('/__dsh_bots/usage')) return { ok: true, json: async () => USAGE };
@@ -488,7 +486,7 @@ test('the client registers its tool views, the panel, the badges and /bots', asy
   assert.equal(icon.component({ size: 20, active: true }).props.width, 20);
   assert.equal(seen.locale.ns, 'bots');
   assert.deepEqual(Object.keys(seen.locale.dict.zh).sort(), Object.keys(seen.locale.dict.en).sort());
-  assert.deepEqual(seen.injected, ['remote', 'remote.pluginManager', 'remoteAccess', 'layout', 'remote', 'remote.workspaceFiles', 'commandUi']);
+  assert.deepEqual(seen.injected, ['layout', 'remote', 'remote.workspaceFiles', 'commandUi']);
   const [decoration] = seen.decorations;
   assert.equal(decoration.name, 'bots');
   assert.equal(decoration.available(), true);
@@ -1251,50 +1249,22 @@ test('apps: a custom server keeps the raw editor, with the bots that use it', as
   v.hooks.runCleanups();
 });
 
-test('profile avatar: AI generation when imageGen, clearing an image, letters, and the hint without imageGen', async () => {
+test('profile avatar: upload, clear and edit initials without generation', async () => {
   let v = await openTab('profile');
   let text = collect(v.tree).join(' ');
   assert.match(text, /Upload image/);
-  assert.match(text, /Generate with AI/);
+  assert.doesNotMatch(text, /Generate with AI/);
   assert.match(text, /Use letters instead/);
   assert.doesNotMatch(text, /Install the Images plugin/);
   findAll(v.tree, (n) => n.props['data-dsh-bots-avatar-clear'])[0].props.onClick();
   await flush();
   assert.deepEqual(v.posts.find((p) => p.path.endsWith('/avatar/clear')).body, { id: 'bot-b' });
-  await v.rerender(1);
-  findAll(v.tree, (n) => n.props['data-dsh-bots-avatar-generate'])[0].props.onClick();
-  await v.rerender(1);
-  const [form] = findAll(v.tree, (n) => n.props['data-dsh-bots-generate-form']);
-  findAll(form, (n) => n.type === 'input')[0].props.onChange({ target: { value: 'pixel art' } });
-  await v.rerender(1);
-  let release;
-  const gate = new Promise((r) => (release = r));
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    if (String(url).endsWith('/avatar/generate')) {
-      v.posts.push({ path: String(url), body: JSON.parse(init.body) });
-      await gate;
-      return { ok: true, json: async () => ({ ok: true, bot: { ...BOTS[1], avatar: { kind: 'image', url: '/__dsh_bots/avatar/bot-b?v=2', color: '#3b82f6', source: 'ai' } } }) };
-    }
-    return realFetch(url, init);
-  };
-  findAll(v.tree, (n) => n.props['data-dsh-bots-generate-go'])[0].props.onClick();
-  await flush();
-  v.hooks.rewind();
-  const busy = v.panel({});
-  assert.match(collect(busy).join(' '), /Generating… \(up to a minute\)/);
-  assert.equal(findAll(busy, (n) => n.props['data-dsh-bots-avatar-upload'])[0].props.disabled, true);
-  assert.deepEqual(v.posts.find((p) => p.path.endsWith('/avatar/generate')).body, { id: 'bot-b', style: 'pixel art' });
-  release();
-  await v.rerender(2);
-  assert.doesNotMatch(collect(v.tree).join(' '), /Generating…/);
   v.hooks.runCleanups();
 
-  CATALOG.imageGen = false;
-  try {
+  {
     v = await openTab('profile', 'bot-a');
     text = collect(v.tree).join(' ');
-    assert.match(text, /Install the Images plugin to generate avatars with AI/);
+    assert.doesNotMatch(text, /Install the Images plugin/);
     assert.doesNotMatch(text, /Generate with AI/);
     const [letters] = findAll(v.tree, (n) => n.props['data-dsh-bots-letters']);
     assert.equal(letters.props.placeholder, 'AD');
@@ -1305,18 +1275,16 @@ test('profile avatar: AI generation when imageGen, clearing an image, letters, a
     await flush();
     assert.deepEqual(v.posts.find((p) => p.path.endsWith('/save')).body.bot.avatar, { kind: 'initials', text: 'XQ', color: '#7c5cff' });
     v.hooks.runCleanups();
-  } finally {
-    CATALOG.imageGen = true;
   }
 });
 
-test('the zh dictionary has the Chinese persona templates and the imageGen hint', async () => {
+test('the zh dictionary has the Chinese persona templates', async () => {
   const { exports } = await loadClient();
   const { ctx, seen } = fakeContext();
   exports.apply(ctx);
   const { zh } = seen.locale.dict;
   assert.equal(zh.lang, 'zh');
-  assert.equal(zh.imageGenMissing, '安装「图片」插件后可用 AI 生成头像（「应用」页的推荐里可以一键安装）');
+  assert.equal(zh.imageGenMissing, undefined);
   for (const id of ['researcher', 'coder', 'writer', 'analyst', 'ops']) assert.match(zh[`personaText_${id}`], /^你是/);
   assert.equal(zh.regionCn, '中国');
 });
@@ -1803,53 +1771,6 @@ test('skills: the local picker scans a folder, marks conflicts and links by path
   }
 });
 
-const MAGPIE_LIB = '/home/me/.config/magpie/library/skills';
-const MAGPIE = {
-  ok: true,
-  root: MAGPIE_LIB,
-  truncated: false,
-  skills: [
-    { name: 'review', description: 'Review a diff.', path: `${MAGPIE_LIB}/review`, files: 1, agents: ['claude', 'codex'] },
-    { name: 'tts', description: 'Text to speech.', path: `${MAGPIE_LIB}/tts`, files: 2, agents: [] },
-  ],
-};
-
-test('skills: Magpie\'s library is offered when there is one, lists who Magpie gives each skill to, and links by path', async () => {
-  const saved = STATE.bots;
-  STATE.bots = BOTS.map((b) => (b.id === 'bot-b' ? { ...b, skills: [{ id: 'k9', name: 'review', source: 'import', from: 'magpie', description: 'Review a diff.', content: '', enabled: true, origin: `${MAGPIE_LIB}/review` }] } : b));
-  try {
-    // No library on this machine: no button.
-    let v = await openTab('skills', 'bot-b');
-    assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-add-magpie']).length, 0);
-    v.hooks.runCleanups();
-    CATALOG.magpie = { root: MAGPIE_LIB };
-    v = await openTab('skills', 'bot-b');
-    // A skill linked from Magpie says so, and is managed there.
-    const card = findAll(v.tree, (n) => n.props['data-dsh-bots-skill'] === 'k9')[0];
-    assert.match(collect(findAll(card, (n) => n.props['data-dsh-bots-skill-source'] === 'magpie')[0]).join(''), /Magpie/);
-    assert.match(collect(findAll(card, (n) => n.props['data-dsh-bots-skill-origin'])[0]).join(''), /^Managed in Magpie$/);
-    assert.equal(findAll(card, (n) => n.props.title === 'Edit').length, 0);
-    findAll(v.tree, (n) => n.props['data-dsh-bots-add-magpie'])[0].props.onClick();
-    await v.rerender(3);
-    // Listed at once, no folder to type; what Magpie gives each to; the one the bot has is linked already.
-    assert.match(collect(v.tree).join(' '), /Add skills from Magpie/);
-    assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-local-path']).length, 0);
-    const row = (path) => findAll(v.tree, (n) => n.props['data-dsh-bots-local-skill'] === path)[0];
-    assert.equal(row(`${MAGPIE_LIB}/review`).props['data-state'], 'linked');
-    assert.match(collect(row(`${MAGPIE_LIB}/review`)).join(' '), /Magpie gives it to: claude, codex/);
-    assert.match(collect(row(`${MAGPIE_LIB}/tts`)).join(' '), /Magpie gives it to no agent yet/);
-    findAll(row(`${MAGPIE_LIB}/tts`), (n) => n.type === 'input')[0].props.onChange();
-    await v.rerender(1);
-    findAll(v.tree, (n) => n.props['data-dsh-bots-local-import'])[0].props.onClick();
-    await flush();
-    assert.deepEqual(v.posts.find((p) => p.path.endsWith('/skills/import')).body, { botId: 'bot-b', items: [{ local: `${MAGPIE_LIB}/tts` }] });
-    v.hooks.runCleanups();
-  } finally {
-    STATE.bots = saved;
-    delete CATALOG.magpie;
-  }
-});
-
 test('skills: a hand-written skill cannot take a name the bot already has', async () => {
   const v = await openTab('skills', 'bot-a');
   findAll(v.tree, (n) => n.props['data-dsh-bots-add-skill'])[0].props.onClick();
@@ -1986,9 +1907,7 @@ async function chatWith(text, opts = {}) {
     if (path.startsWith('/__dsh_bots/unfurl')) {
       const u = new URL(path, 'http://x').searchParams.get('url');
       unfurled.push(u);
-      if (u.includes('youtu')) return { ok: true, json: async () => ({ ok: true, kind: 'youtube', url: u, videoId: 'dQw4w9WgXcQ', title: 'Never Gonna', author: 'Rick', image: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg' }) };
-      if (u.includes('x.com')) return { ok: true, json: async () => ({ ok: true, kind: 'x', url: u, text: 'just setting up my twttr', author: { name: 'jack', handle: 'jack', avatar: '' }, media: [], likes: 3 }) };
-      return { ok: true, json: async () => ({ ok: true, kind: 'page', url: u, title: 'GitHub', description: 'Code', site: 'GitHub', image: '' }) };
+      return { ok: false };
     }
     return base(url, init);
   };
@@ -2037,21 +1956,13 @@ test('amounts in a reply are not read as math by the shell renderer', async () =
   assert.equal(seenProps.at(-1).text, 'Ledger created the \\$9 monthly / \\$90 annual prices. Code stays: `$9`, and so does $x^2$.');
 });
 
-test('links in a message get rich cards: a playable YouTube video and an X post', async () => {
+test('message links stay clickable without requesting previews', async () => {
   const { tree, unfurled } = await chatWith(TABLE_REPLY);
-  assert.deepEqual(unfurled.sort(), ['https://github.com/', 'https://x.com/jack/status/20', 'https://youtu.be/dQw4w9WgXcQ'].sort());
-  const [yt] = findAll(tree, (n) => n.props['data-dsh-bots-card'] === 'youtube');
-  assert.ok(yt);
-  assert.match(collect(yt).join(' '), /Never Gonna/);
-  assert.ok(findAll(yt, (n) => n.type === 'img' && /hqdefault/.test(n.props.src)).length === 1);
-  assert.equal(findAll(yt, (n) => n.type === 'iframe').length, 0);
-  const [x] = findAll(tree, (n) => n.props['data-dsh-bots-card'] === 'x');
-  assert.match(collect(x).join(' '), /just setting up my twttr/);
-  assert.match(collect(x).join(' '), /@jack/);
-  assert.ok(findAll(tree, (n) => n.props['data-dsh-bots-card'] === 'page').length === 1);
+  assert.deepEqual(unfurled, []);
+  assert.ok(findAll(tree, (n) => n.type === 'a' && n.props.href).length);
 });
 
-test('the user bubble links its URLs and a pasted link previews above the composer', async () => {
+test('the user bubble links its URLs without composer previews', async () => {
   const { exports, hooks } = await loadClient();
   const { ctx, seen } = fakeContext();
   exports.apply(ctx);
@@ -2068,7 +1979,7 @@ test('the user bubble links its URLs and a pasted link previews above the compos
   await flush();
   hooks.rewind();
   tree = panel({});
-  assert.equal(findAll(tree, (n) => n.props['data-dsh-bots-composer-preview']).length, 1);
+  assert.equal(findAll(tree, (n) => n.props['data-dsh-bots-composer-preview']).length, 0);
 });
 
 // --- chat channels ---------------------------------------------------------------------------
@@ -2097,115 +2008,6 @@ async function withFixtures(change, fn) {
     STATE.apps = saved.team;
   }
 }
-
-const IMAGES_ENTRY = {
-  id: 'dsh-images', package: '@kadaliao/dsh-images', ability: 'images', tool: 'generate_image', name: { en: 'Images', zh: '图片 AI 作图' }, description: { en: 'Draw pictures and posters.', zh: '画图、海报。' },
-  category: 'search', icon: 'IM', color: '#db2777', runtime: 'plugin', homepage: 'https://github.com/kadaliao/dsh-images', featured: true,
-  installed: false, enabled: false, ready: false, version: '', canInstall: true,
-};
-
-/** A bot's Connections, then the library from its picker ("Add a new app"). */
-async function openBotGallery(botId) {
-  const v = await openTab('connections', botId);
-  findAll(v.tree, (n) => n.props['data-dsh-bots-connect-app'])[0].props.onClick();
-  await v.rerender(1);
-  findAll(v.tree, (n) => n.props['data-dsh-bots-add-new-app'])[0].props.onClick();
-  await v.rerender(1);
-  return v;
-}
-
-test('apps: Images is featured beside Open Computer Use, installs in one click, and Add turns drawing on for a bot', async () => {
-  const savedTools = BOTS[1].tools;
-  const fetchWas = globalThis.fetch;
-  try {
-    // Not in this Harness yet: the card offers the install, and no Add.
-    CATALOG.images = { ...IMAGES_ENTRY };
-    let v = await openApps();
-    let [card] = findAll(v.tree, (n) => n.props['data-dsh-bots-images']);
-    assert.equal(card.props['data-dsh-bots-images'], 'missing');
-    // It stands right after the Open Computer Use card, above the other featured apps.
-    const [ocu] = findAll(v.tree, (n) => n.props['data-dsh-bots-ocu']);
-    const order = findAll(v.tree, (n) => n === ocu || n === card || n.props['data-dsh-bots-gallery-grid']);
-    assert.deepEqual(order.slice(0, 2), [ocu, card]);
-    let text = collect(card).join(' ');
-    assert.match(text, /Images/);
-    assert.match(text, /Featured/);
-    assert.match(text, /Not installed/);
-    assert.match(text, /Harness plugin/);
-    assert.match(text, /Harness plugin @kadaliao\/dsh-images: one install serves every bot/);
-    assert.match(text, /@kadaliao\/dsh-images/);
-    assert.equal(findAll(card, (n) => n.props['data-dsh-bots-add-app'] === 'dsh-images').length, 0);
-    // One click asks the Host, which installs it through Harness's plugin manager.
-    const inner = globalThis.fetch;
-    globalThis.fetch = async (url, init) => {
-      if (String(url).endsWith('/images/install')) {
-        v.posts.push({ path: String(url), body: JSON.parse(init.body) });
-        CATALOG.images = { ...IMAGES_ENTRY, installed: true, enabled: true, ready: true, version: '0.6.1' };
-        return { ok: true, json: async () => ({ ok: true, application: 'applied', version: '0.6.1' }) };
-      }
-      return inner(url, init);
-    };
-    findAll(card, (n) => n.props['data-dsh-bots-images-install'])[0].props.onClick();
-    await flush();
-    await v.rerender();
-    assert.equal(v.posts.filter((p) => p.path.endsWith('/images/install')).length, 1);
-    [card] = findAll(v.tree, (n) => n.props['data-dsh-bots-images']);
-    assert.equal(card.props['data-dsh-bots-images'], 'ready');
-    text = collect(card).join(' ');
-    assert.match(text, /Installed/);
-    assert.match(text, /Every bot can draw now/);
-    // Drawing is each bot's: the team's view has no Add.
-    assert.equal(findAll(card, (n) => n.props['data-dsh-bots-add-app'] === 'dsh-images').length, 0);
-    // Searching finds it like any app, by its name or its package.
-    for (const [q, found] of [['dsh-images', true], ['图片', true], ['tavily', false]]) {
-      findAll(v.tree, (n) => n.props['data-dsh-bots-app-search'])[0].props.onChange({ target: { value: q } });
-      await v.rerender(1);
-      assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-images']).length, found ? 1 : 0, q);
-    }
-    v.hooks.runCleanups();
-
-    // On for a bot that does not deny its tool: nothing to add.
-    v = await openBotGallery('bot-b');
-    [card] = findAll(v.tree, (n) => n.props['data-dsh-bots-images']);
-    let [add] = findAll(card, (n) => n.props['data-dsh-bots-add-app'] === 'dsh-images');
-    assert.equal(add.props.disabled, true);
-    assert.match(collect(add).join(' '), /Added/);
-    v.hooks.runCleanups();
-
-    // A bot with drawing turned off: Add takes the tool off its deny list.
-    BOTS[1].tools = { deny: ['bash', 'generate_image'] };
-    v = await openBotGallery('bot-b');
-    [card] = findAll(v.tree, (n) => n.props['data-dsh-bots-images']);
-    assert.match(collect(card).join(' '), /drawing is off for this bot/);
-    [add] = findAll(card, (n) => n.props['data-dsh-bots-add-app'] === 'dsh-images');
-    assert.equal(add.props.disabled, false);
-    add.props.onClick();
-    await flush();
-    const saved = v.posts.find((p) => p.path.endsWith('/save')).body.bot;
-    assert.equal(saved.id, 'bot-b');
-    assert.deepEqual(saved.tools, { deny: ['bash'], routerAllow: [] });
-    v.hooks.runCleanups();
-
-    // Installed but switched off in Harness, or waiting for a restart.
-    CATALOG.images = { ...IMAGES_ENTRY, installed: true, enabled: false };
-    v = await openApps();
-    [card] = findAll(v.tree, (n) => n.props['data-dsh-bots-images']);
-    assert.equal(card.props['data-dsh-bots-images'], 'off');
-    assert.match(collect(card).join(' '), /Turn on/);
-    v.hooks.runCleanups();
-    CATALOG.images = { ...IMAGES_ENTRY, installed: true, enabled: true };
-    v = await openApps();
-    [card] = findAll(v.tree, (n) => n.props['data-dsh-bots-images']);
-    assert.equal(card.props['data-dsh-bots-images'], 'restart');
-    assert.match(collect(card).join(' '), /Restart DeepSeek Harness to load it/);
-    assert.equal(findAll(card, (n) => n.props['data-dsh-bots-images-install']).length, 0);
-    v.hooks.runCleanups();
-  } finally {
-    delete CATALOG.images;
-    BOTS[1].tools = savedTools;
-    globalThis.fetch = fetchWas;
-  }
-});
 
 test('channels: the gallery offers Telegram as a chat app; its form has the token, no server name, and one bot', async () => {
   await withFixtures(() => CATALOG.templates.push(TG_ENTRY), async () => {
@@ -3809,7 +3611,7 @@ test('live status: the working row, the list, the tasks and a delegation say wha
   const now = Date.now();
   const home = { kind: 'tool', tool: 'bash', detail: 'npm test', startedAt: now - 65_000, stepAt: now - 42_000, steps: 3 };
   const task = { kind: 'thinking', startedAt: now - 20_000, stepAt: now - 5_000, steps: 2, botId: 'bot-b', title: 'Fix the login bug' };
-  await withLive({ state: { at: now, taskActivity: { tworking1: task } }, bots: [{ status: 'running', activity: home }, { status: 'idle', avatarPending: true }] }, () =>
+  await withLive({ state: { at: now, taskActivity: { tworking1: task } }, bots: [{ status: 'running', activity: home }, { status: 'idle' }] }, () =>
     withFixtures(DELEGATIONS, async () => {
       const v = await openTab('chat', 'bot-a');
       await v.rerender();
@@ -3820,11 +3622,10 @@ test('live status: the working row, the list, the tasks and a delegation say wha
       assert.match(words, /^ADAdaRunning npm test · 4[23]s/);
       assert.match(words, /step 3 · 1m 0[56]s so far$/);
       assert.equal(collect(findAll(row, (n) => n.props.className === 'dshb-act-code')[0]).join(''), 'npm test');
-      // The list: a bot at work says what it does; one working on a task says what the task does; a picture being drawn turns on its avatar.
+      // The list: a bot at work says what it does; one working on a task says what the task does.
       const rail = (id) => findAll(v.tree, (n) => n.props['data-dsh-bots-row'] === id)[0];
       assert.match(collect(findAll(rail('bot-a'), (n) => n.props['data-dsh-bots-row-live'] === 'home')[0]).join(''), /^Running npm test· 4[23]s$/);
       assert.match(collect(findAll(rail('bot-b'), (n) => n.props['data-dsh-bots-row-live'] === 'task')[0]).join(''), /^Thinking· [56]s$/);
-      assert.equal(findAll(rail('bot-b'), (n) => n.props['data-dsh-bots-avatar-pending']).length, 1);
       assert.equal(findAll(rail('bot-b'), (n) => n.props['data-dsh-bots-status'] === 'running').length, 1, 'working on a task is working');
       // The delegation's stage is alive while its task runs.
       const [chip] = findAll(v.tree, (n) => n.props['data-dsh-bots-live'] === 'chip');
@@ -3858,7 +3659,7 @@ test('live words: each kind of tool reads as what it does, in English and Chines
   const { en, zh } = seen.locale.dict;
   const acts = Object.keys(en).filter((k) => k.startsWith('act_'));
   assert.ok(acts.length >= 30);
-  for (const k of [...acts, 'workingPlain', 'liveTotal', 'elapsedS', 'elapsedM', 'elapsedH', 'avatarDrawing', 'setChat', 'setBotMessages', 'botMessages_line', 'botMessages_short', 'botMessages_full', 'setBotMessagesHint_line', 'setBotMessagesHint_short', 'setBotMessagesHint_full']) {
+  for (const k of [...acts, 'workingPlain', 'liveTotal', 'elapsedS', 'elapsedM', 'elapsedH', 'setChat', 'setBotMessages', 'botMessages_line', 'botMessages_short', 'botMessages_full', 'setBotMessagesHint_line', 'setBotMessagesHint_short', 'setBotMessagesHint_full']) {
     assert.ok(zh[k] && zh[k] !== en[k], `zh ${k}`);
     if (/\{detail\}/.test(en[k])) assert.match(zh[k], /\{detail\}/, `zh ${k} keeps the detail`);
   }
@@ -4511,7 +4312,8 @@ test('threads: a Host that runs another Bots than this page says to restart Harn
   assert.equal(banner?.props['data-dsh-bots-version-stale'], '0.9.0');
   assert.match(collect(banner).join(' '), /Harness still runs Bots 0\.9\.0; this page is 0\.25\.5\. Quit and reopen Harness/);
   stale.hooks.runCleanups();
-  for (const state of [{ botsVersion: '0.25.5' }, { version: 7 }, {}]) {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  for (const state of [{ botsVersion: pkg.version }, { version: 7 }, {}]) {
     const v = await threadsChat({ state });
     assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-version-stale'] !== undefined).length, 0, JSON.stringify(state));
     v.hooks.runCleanups();

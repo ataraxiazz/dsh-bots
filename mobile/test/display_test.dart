@@ -83,13 +83,12 @@ void main() {
       expect(shown.busy, isFalse);
     });
 
-    test('a bot that stops, a task that ends or a finished avatar brings the whole state', () {
+    test('a bot or task that stops brings the whole state', () {
       LiveSnapshot snap(Map<String, Object?> bots, [Map<String, Object?> tasks = const {}]) => LiveSnapshot.parse({'bots': bots, 'taskActivity': tasks})!;
       final running = snap({'a': {'status': 'running'}}, {'t': {}});
       expect(snap({'a': {'status': 'idle'}}, {'t': {}}).endsSomethingOf(running), isTrue);
       expect(snap({'a': {'status': 'running'}}).endsSomethingOf(running), isTrue);
       expect(snap({'a': {'status': 'running'}}, {'t': {}}).endsSomethingOf(running), isFalse);
-      expect(snap({'a': {'status': 'idle'}}).endsSomethingOf(snap({'a': {'status': 'idle', 'avatarPending': true}})), isTrue);
     });
   });
 }

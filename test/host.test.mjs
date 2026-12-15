@@ -310,83 +310,11 @@ test('catalog apps fill keys, paths and headers from values', async () => {
   assert.equal(zhLocale.apps.keenable.description, keenEntry.description.zh);
 });
 
-test('the Images plugin is featured beside Open Computer Use: the catalog says whether Harness has it, and one call installs it or switches it on', async () => {
-  const { IMAGES_PLUGIN } = await import('../lib/apps.mjs');
-  // A Harness plugin, not an MCP server: never an app a bot adds.
-  assert.equal(templates().some((t) => t.id === IMAGES_PLUGIN.id), false);
-  let view = (await api.routes.catalog.get()).images;
-  assert.equal(view.package, '@kadaliao/dsh-images');
-  assert.equal(view.featured, true);
-  assert.deepEqual([view.installed, view.enabled, view.ready, view.canInstall], [false, false, false, false]);
-  // Without Harness's plugin manager nothing is installed: the answer says where to do it.
-  const none = await api.routes['images/install'].post({});
-  assert.equal(none.ok, false);
-  assert.match(none.reason, /@kadaliao\/dsh-images from the Plugins page/);
-
-  const rows = [];
-  const calls = [];
-  let outcome = 'applied';
-  const drawTool = { name: 'generate_image', async execute() {} };
-  const pm = {
-    listBundles: async () => rows,
-    async installBundle(spec, options) {
-      calls.push(['install', spec, typeof options?.requestId]);
-      if (outcome === 'failed') return { changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'operation-error', diagnostic: 'registry unreachable' } };
-      rows.push({ name: spec, installed: true, enabled: true, version: '0.6.1' });
-      if (outcome === 'applied') h.tools.set('generate_image', drawTool);
-      return { changed: true, application: outcome, stage: 'install', target: spec, version: '0.6.1' };
-    },
-    async setBundleEnabled(name, enabled) {
-      calls.push(['enable', name, enabled]);
-      rows.find((r) => r.name === name).enabled = enabled;
-      h.tools.set('generate_image', drawTool);
-      return { changed: true, application: 'applied', stage: 'enable', target: name, enabled };
-    },
-  };
-  const get = h.ctx.get;
-  const toolsGet = h.ctx.tools.get;
-  h.ctx.get = (name) => (name === 'pluginManager' ? pm : get(name));
-  h.ctx.tools.get = (name) => h.tools.get(name);
-  try {
-    view = (await api.routes.catalog.get()).images;
-    assert.deepEqual([view.installed, view.canInstall], [false, true]);
-    // A failed install says why and leaves it missing.
-    outcome = 'failed';
-    const failed = await api.routes['images/install'].post({});
-    assert.equal(failed.ok, false);
-    assert.match(failed.reason, /operation-error: registry unreachable/);
-    assert.equal((await api.routes.catalog.get()).images.installed, false);
-    // Installed in a profile that loads plugins only at its start: there, but not ready.
-    outcome = 'restart-required';
-    const waiting = await api.routes['images/install'].post({});
-    assert.deepEqual([waiting.ok, waiting.application, waiting.version], [true, 'restart-required', '0.6.1']);
-    assert.deepEqual([waiting.images.installed, waiting.images.enabled, waiting.images.ready], [true, true, false]);
-    assert.deepEqual(calls.at(-1), ['install', '@kadaliao/dsh-images', 'string']);
-    // Asked again, nothing is installed twice.
-    const again = await api.routes['images/install'].post({});
-    assert.deepEqual([again.ok, again.application], [true, 'restart-required']);
-    assert.equal(calls.filter((c) => c[0] === 'install').length, 2);
-    // Installed and switched off: it is switched on, and its tool is there.
-    rows[0].enabled = false;
-    view = (await api.routes.catalog.get()).images;
-    assert.deepEqual([view.installed, view.enabled, view.ready], [true, false, false]);
-    const on = await api.routes['images/install'].post({});
-    assert.deepEqual([on.ok, on.application], [true, 'applied']);
-    assert.deepEqual(calls.at(-1), ['enable', '@kadaliao/dsh-images', true]);
-    view = (await api.routes.catalog.get()).images;
-    assert.deepEqual([view.installed, view.enabled, view.ready, view.version], [true, true, true, '0.6.1']);
-    assert.equal((await api.routes.catalog.get()).imageGen, true);
-    // A fresh install whose tool is there at once.
-    rows.length = 0;
-    h.tools.delete('generate_image');
-    outcome = 'applied';
-    const fresh = await api.routes['images/install'].post({});
-    assert.deepEqual([fresh.ok, fresh.application, fresh.images.ready], [true, 'applied', true]);
-  } finally {
-    h.ctx.get = get;
-    h.ctx.tools.get = toolsGet;
-    h.tools.delete('generate_image');
-  }
+test('retired plugin routes are absent and core endpoints remain available', async () => {
+  for (const path of ['images/install', 'avatar/generate', 'skills/magpie', 'unfurl']) assert.equal(api.routes[path], undefined);
+  for (const path of ['avatar', 'avatar/clear', 'skills/local', 'activity', 'tickets']) assert.ok(api.routes[path]);
+  const catalog = await api.routes.catalog.get();
+  for (const field of ['images', 'imageGen', 'magpie']) assert.equal(catalog[field], undefined);
 });
 
 test('initials avatars, including pinyin', async () => {
@@ -398,77 +326,23 @@ test('initials avatars, including pinyin', async () => {
   assert.equal(r.bot.handle.length > 0, true);
 });
 
-test('AI avatar retries a dropped gateway connection', async () => {
-  const { writeFileSync } = await import('node:fs');
-  const png = join(process.env.DSH_HOME, 'a.png');
-  writeFileSync(png, Buffer.from('89504e470d0a1a0a', 'hex'));
-  let calls = 0;
-  h.tools.set('generate_image', {
-    name: 'generate_image',
-    async execute() {
-      calls += 1;
-      if (calls < 3) throw new Error('magpie answered 502: http2: client connection lost');
-      return { images: [{ path: png, mediaType: 'image/png' }] };
-    },
-  });
-  const original = h.ctx.tools.get;
-  h.ctx.tools.get = (name) => h.tools.get(name);
-  try {
-    const bot = api.store.find('researcher');
-    const r = await api.routes['avatar/generate'].post({ id: bot.id });
-    assert.equal(r.ok, true);
-    assert.equal(calls, 3);
-    assert.equal(r.bot.avatar.kind, 'image');
-    assert.equal(r.bot.avatar.source, 'ai');
-    calls = -10;
-    await assert.rejects(api.routes['avatar/generate'].post({ id: bot.id }), /failed 3 times in a row/);
-  } finally {
-    h.ctx.tools.get = original;
-    h.tools.delete('generate_image');
-  }
-});
-
-test('a bot manages avatars: drawn by AI from a description, taken from an image file, or back to letters', async () => {
-  const { writeFileSync } = await import('node:fs');
+test('a bot manages avatars: from an image file and back to letters', async (t) => {
   const png = join(process.env.DSH_HOME, 'portrait.png');
   writeFileSync(png, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
-  const bot = api.store.find('researcher');
-  // No Images plugin: the rest of the change lands, and the result says why there is no picture.
-  const none = await call('bot_update', { bot: '@researcher', bio: 'Reads everything', avatar_prompt: 'photorealistic portrait' });
-  assert.equal(api.store.get(bot.id).bio, 'Reads everything');
-  assert.match(none.text, /No picture was drawn: AI avatars need the Images plugin/);
-  const prompts = [];
-  h.tools.set('generate_image', {
-    name: 'generate_image',
-    async execute(args) {
-      prompts.push(args.prompt);
-      return { images: [{ path: png, mediaType: 'image/png' }] };
-    },
-  });
-  const original = h.ctx.tools.get;
-  h.ctx.tools.get = (name) => h.tools.get(name);
-  try {
-    const drawn = await call('bot_update', { bot: '@researcher', avatar_prompt: 'photorealistic portrait of a woman, studio light' });
-    assert.match(drawn.text, /avatar is now a picture drawn from that description/);
-    assert.match(prompts[0], /Style notes from the user: photorealistic portrait of a woman, studio light/);
-    assert.deepEqual([api.store.get(bot.id).avatar.kind, api.store.get(bot.id).avatar.source], ['image', 'ai']);
-    const made = await call('bot_create', { name: 'Painter', avatar_prompt: 'watercolour fox' });
-    assert.equal(made.bot.avatar.kind, 'image');
-  } finally {
-    h.ctx.tools.get = original;
-    h.tools.delete('generate_image');
-  }
-  const cleared = await call('bot_update', { bot: '@researcher', avatar_clear: true });
+  const { bot } = await call('bot_create', { name: 'Portrait', avatar_file: png });
+  t.after(() => call('bot_delete', { bot: bot.id }));
+  assert.equal(bot.avatar.kind, 'image');
+  const cleared = await call('bot_update', { bot: bot.id, avatar_clear: true });
   assert.match(cleared.text, /back to letters/);
   assert.equal(api.store.get(bot.id).avatar.kind, 'initials');
-  const filed = await call('bot_update', { bot: '@researcher', avatar_file: png });
+  const filed = await call('bot_update', { bot: bot.id, avatar_file: png });
   assert.match(filed.text, /avatar is now that picture/);
   assert.equal(api.store.get(bot.id).avatar.kind, 'image');
   assert.equal(api.store.get(bot.id).avatar.source, undefined);
   const txt = join(process.env.DSH_HOME, 'note.txt');
   writeFileSync(txt, 'not a picture');
-  await assert.rejects(call('bot_update', { bot: '@researcher', avatar_file: txt }), /must be a PNG, JPEG, WebP or GIF image/);
-  await assert.rejects(call('bot_update', { bot: '@researcher', avatar_file: 'portrait.png' }), /absolute path/);
+  await assert.rejects(call('bot_update', { bot: bot.id, avatar_file: txt }), /must be a PNG, JPEG, WebP or GIF image/);
+  await assert.rejects(call('bot_update', { bot: bot.id, avatar_file: 'portrait.png' }), /absolute path/);
 });
 
 test('teams: every bot is bilingual, timings parse, apps exist in the catalog; every team has a lead, listed first', async () => {
@@ -1127,62 +1001,25 @@ test('chat channels: the real Discord module connects through the host and a rep
   await settle();
 });
 
-test('Magpie skills: its library is found and listed with the agents Magpie gives each to; a skill linked from it says so', async () => {
-  const { mkdtempSync: mkd, mkdirSync, writeFileSync } = await import('node:fs');
-  const { magpieLibraryDir, inMagpieLibrary } = await import('../lib/skills.mjs');
-  const home = mkd(join(tmpdir(), 'magpie-home-'));
-  const lib = join(home, '.config', 'magpie', 'library', 'skills');
-  const mk = (rel, text) => (mkdirSync(join(lib, rel, '..'), { recursive: true }), writeFileSync(join(lib, rel), text));
-  mk('tts/SKILL.md', '---\nname: tts\ndescription: Text to speech.\n---\n# TTS');
-  mk('tts/scripts/tts.py', 'print(1)');
-  mk('review/SKILL.md', '---\nname: review\ndescription: Review a diff.\n---\n# Review');
-  writeFileSync(join(home, '.config', 'magpie', 'library.json'), JSON.stringify({ skills: [{ name: 'tts', agents: [] }, { name: 'review', agents: ['claude', 'codex'] }] }));
-  // The app's place first; the command line's XDG_CONFIG_HOME after it; none at all.
-  assert.equal(magpieLibraryDir({ home, env: {} }), lib);
-  const xdg = mkd(join(tmpdir(), 'magpie-xdg-'));
-  mkdirSync(join(xdg, 'magpie', 'library', 'skills'), { recursive: true });
-  assert.equal(magpieLibraryDir({ home: tmpdir(), env: { XDG_CONFIG_HOME: xdg } }), join(xdg, 'magpie', 'library', 'skills'));
-  assert.equal(magpieLibraryDir({ home: mkd(join(tmpdir(), 'no-magpie-')), env: {} }), '');
-  assert.equal(inMagpieLibrary(join(lib, 'tts'), { home, env: {} }), true);
-  assert.equal(inMagpieLibrary(join(home, 'elsewhere', 'tts'), { home, env: {} }), false);
-
-  const before = process.env.DSH_HOME;
-  process.env.DSH_HOME = mkd(join(tmpdir(), 'bots-magpie-'));
-  let mapi;
-  try {
-    mapi = apply(fakeHarness().ctx, {}, { home, env: {} });
-  } finally {
-    process.env.DSH_HOME = before;
-  }
-  // The panel learns there is a library, and finds it first among the folders on this machine.
-  assert.deepEqual((await mapi.routes.catalog.get()).magpie, { root: lib });
-  assert.deepEqual(mapi.routes['skills/local'].get().places[0], { path: lib, label: 'Magpie', magpie: true });
-  const listed = mapi.routes['skills/magpie'].get();
-  assert.equal(listed.ok, true);
-  assert.equal(listed.root, lib);
-  assert.deepEqual(listed.skills.map((s) => [s.name, s.agents, s.files]), [['review', ['claude', 'codex'], 1], ['tts', [], 2]]);
-
-  // Linked, not copied, and marked as Magpie's; a folder elsewhere is not.
-  const bot = mapi.store.save({ name: 'Voice', handle: 'voice' });
-  const r = await mapi.routes['skills/import'].post({ botId: bot.id, items: [{ local: join(lib, 'tts') }] });
-  assert.deepEqual(r.added, ['tts']);
-  const tts = mapi.store.get(bot.id).skills.find((s) => s.name === 'tts');
-  assert.deepEqual([tts.origin, tts.linked, tts.from], [join(lib, 'tts'), true, 'magpie']);
-  const other = mkd(join(tmpdir(), 'own-skill-'));
-  writeFileSync(join(other, 'SKILL.md'), '---\nname: mine\n---\n# Mine');
-  await mapi.routes['skills/import'].post({ botId: bot.id, items: [{ local: other }] });
-  assert.equal(mapi.store.get(bot.id).skills.find((s) => s.name === 'mine').from, undefined);
-
-  // Without a library: no source in the panel, and the route says why.
-  process.env.DSH_HOME = mkd(join(tmpdir(), 'bots-no-magpie-'));
-  let napi;
-  try {
-    napi = apply(fakeHarness().ctx, {}, { home: mkd(join(tmpdir(), 'no-magpie-home-')), env: {} });
-  } finally {
-    process.env.DSH_HOME = before;
-  }
-  assert.equal((await napi.routes.catalog.get()).magpie, null);
-  assert.match(napi.routes['skills/magpie'].get().reason, /no Magpie skill library/);
+test('stored avatars and previously linked library skills survive a save and reload', async (t) => {
+  const { createStore } = await import('../lib/store.mjs');
+  const { readLinkedSkill } = await import('../lib/skills.mjs');
+  const { rmSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'bots-legacy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const avatar = { kind: 'image', source: 'ai', url: '/__dsh_bots/avatar/legacy?v=1', color: '#123456' };
+  const skill = { id: 's', name: 'example', source: 'import', from: 'magpie', linked: true, dir, origin: dir };
+  const bot = { id: 'legacy', handle: 'legacy', name: 'Legacy', avatar, skills: [skill] };
+  writeFileSync(join(dir, 'bots.json'), JSON.stringify({ version: 1, bots: [bot] }));
+  createStore(dir).save({ id: bot.id, bio: 'edited' });
+  const restored = createStore(dir).get(bot.id);
+  assert.deepEqual(restored.avatar, avatar);
+  const [linked] = restored.skills;
+  assert.equal(linked.linked, true);
+  assert.equal(linked.origin, dir);
+  assert.equal(linked.from, undefined);
+  writeFileSync(join(dir, 'SKILL.md'), '# Updated');
+  assert.equal(readLinkedSkill(linked.dir).content, '# Updated');
 });
 
 test('local skills: a folder is scanned and linked once, read live, and name clashes are skipped', async () => {

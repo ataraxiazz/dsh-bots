@@ -323,7 +323,6 @@ class Catalog {
     this.models = const [],
     this.defaultModel,
     this.skills = const [],
-    this.imageGen = false,
     this.zone = '',
     this.routerDeny = const [],
     this.teamDeny = const [],
@@ -337,7 +336,6 @@ class Catalog {
 
   /// Installed Harness skills.
   final List<({String name, String description})> skills;
-  final bool imageGen;
 
   /// The computer's IANA time zone.
   final String zone;
@@ -376,7 +374,6 @@ class Catalog {
         for (final s in jList(m['skills']))
           if (jStr(jMap(s)['name']).isNotEmpty) (name: jStr(jMap(s)['name']), description: jStr(jMap(s)['description'])),
       ],
-      imageGen: m['imageGen'] == true,
       zone: jStr(m['zone']),
       routerDeny: jStrings(m['routerDeny']),
       teamDeny: jStrings(m['teamDeny']),

@@ -164,7 +164,6 @@
     }
   },
   "noBots": "No bots yet.",
-  "avatarDrawing": "Drawing a new avatar…",
   "botsVersion": "Bots {version} on {computer}",
   "@botsVersion": {
     "placeholders": {
@@ -1326,16 +1325,6 @@
   "autoApproveSwitch": "Approve tool calls automatically",
   "autoApproveTurnOn": "Turn on",
   "avatarFromPhotos": "Choose a photo",
-  "avatarGenerate": "Draw with AI",
-  "avatarGenerated": "New avatar drawn.",
-  "avatarGenFailed": "Could not generate the avatar: {reason}",
-  "@avatarGenFailed": {
-    "placeholders": {
-      "reason": {
-        "type": "String"
-      }
-    }
-  },
   "avatarLetters": "Letters",
   "avatarLettersHint": "Up to 2. Empty uses “{letters}” from the name.",
   "@avatarLettersHint": {
@@ -1614,9 +1603,6 @@
       }
     }
   },
-  "generateStyleHint": "Optional style notes — the picture is drawn from the bot’s name, bio and persona.",
-  "generateStylePlaceholder": "e.g. watercolour fox, flat icon, pixel art",
-  "generatingAvatar": "Generating… (up to a minute)",
   "getKey": "Get key",
   "githubFailed": "Could not read that repository.",
   "githubNote": "The whole skill folder is copied, scripts included.",
@@ -1656,7 +1642,6 @@
       }
     }
   },
-  "imageGenMissing": "Install the Images plugin to generate avatars with AI (one click under Apps → Featured).",
   "importAction": "Import",
   "importedN": "{n, plural, =1{Imported 1 skill.} other{Imported {n} skills.}}",
   "@importedN": {
