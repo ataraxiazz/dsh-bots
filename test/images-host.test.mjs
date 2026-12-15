@@ -204,7 +204,7 @@ const loadConnector = async (kind) => ({
 });
 
 const h = fakeHarness();
-const api = apply(h.ctx, {}, { prices: false, sweep: false, startupPumpMs: 5, loadConnector, complete: async () => ({ text: '{}', usage: {} }), mobile: { defaultPort: 0, tailnetAddresses: () => [] } });
+const api = apply(h.ctx, {}, { prices: false, sweep: false, startupPumpMs: 5, loadConnector, complete: async () => ({ text: '{}', usage: {} }) });
 const call = (name, args, sessionId) => h.tools.get(name).execute(args, sessionId ? { agent: { session: { id: sessionId } } } : {});
 const atlas = () => api.store.find('atlas');
 const forge = () => api.store.find('forge');
@@ -292,10 +292,10 @@ test('a bot names the images it passes on; one it was never sent is refused', as
 test('the person writes to a task with an image: a started task gets it in its conversation', async () => {
   const t = api.tickets.list().find((x) => x.botId === forge().id);
   const four = (await upload('four.png')).image;
-  await api.request('POST', `/__dsh_bots/tickets/${t.id}/message`, { text: 'Here it is on mobile', images: [four.id] });
+  await api.request('POST', `/__dsh_bots/tickets/${t.id}/message`, { text: 'Here is the attachment', images: [four.id] });
   const last = agentOf(t.sessionId).deliveries.at(-1).message;
   assert.deepEqual(imagesIn(last), [four.id]);
-  assert.match(textIn(last), /Here it is on mobile/);
+  assert.match(textIn(last), /Here is the attachment/);
 });
 
 test('a chat message\'s images reach the bot like the panel\'s: stored, after its words, shown in the chat, and passed on with the work', async () => {
@@ -347,35 +347,18 @@ test('the image route serves the bytes the attachment store verified, and only i
   assert.equal((await serve('/__dsh_bots/image/unknown00000')).statusCode, 404);
 });
 
-test('the phone port serves the panel’s routes and images once the web server is mounted (Bots 0.24)', async () => {
-  const { readFileSync } = await import('node:fs');
-  const found = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'cache', 'bots', 'mobile.json'), 'utf8'));
-  assert.equal(found.port, api.mobile.localPort);
-  const get = async (path, token = found.token) => {
-    const res = await fetch(`http://127.0.0.1:${found.port}${path}`, { headers: { authorization: `Bearer ${token}` } });
-    return { status: res.status, type: res.headers.get('content-type'), body: Buffer.from(await res.arrayBuffer()) };
-  };
-  const state = await get('/__dsh_bots/state');
-  assert.equal(state.status, 200);
-  const json = JSON.parse(state.body.toString('utf8'));
-  assert.ok(json.bots.some((b) => b.handle === 'atlas'));
-  // A parameter route and a prefix one (the image a message named) answer the same as on Harness's server.
-  assert.equal((await get('/__dsh_bots/needs/none')).status, 200);
-  const img = await get(`/__dsh_bots/image/${shot.id}`);
-  assert.equal(img.type, 'image/png');
-  assert.deepEqual(img.body, Buffer.from(PNG, 'base64'));
-  assert.equal((await get('/__dsh_bots/state', 'wrong')).status, 401);
-  // The panel's own view of it.
-  const view = await api.request('GET', '/__dsh_bots/mobile');
-  assert.equal(view.local.running, true);
-  assert.equal(view.local.port, found.port);
-});
-
-test('the phone’s event stream: activity, state and each message as it is logged (Bots 0.24)', async () => {
-  const { readFileSync } = await import('node:fs');
-  const found = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'cache', 'bots', 'mobile.json'), 'utf8'));
+test('Harness serves SSE for activity, state and messages without mobile routes', async (t) => {
+  const { createServer } = await import('node:http');
+  assert.equal(h.web.some((r) => r.path.startsWith('/__dsh_bots/mobile')), false);
+  const route = h.web.find((r) => r.path === '/__dsh_bots/events');
+  const server = createServer(route.handler);
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const ctrl = new AbortController();
-  const res = await fetch(`http://127.0.0.1:${found.port}/__dsh_bots/events`, { headers: { authorization: `Bearer ${found.token}` }, signal: ctrl.signal });
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/__dsh_bots/events`, { signal: ctrl.signal });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /^text\/event-stream/);
   const reader = res.body.getReader();
@@ -406,19 +389,17 @@ test('the phone’s event stream: activity, state and each message as it is logg
     const st = await until((e) => e.type === 'state');
     assert.match(st.data.stamp, /^[A-Za-z0-9_-]{16}$/);
     const bot = atlas();
-    const m = api.store.log({ from: 'user', to: bot.id, text: 'From the phone test.' });
+    const m = api.store.log({ from: 'user', to: bot.id, text: 'From the stream test.' });
     const ev = await until((e) => e.type === 'message' && e.data.id === m.id);
     assert.deepEqual(ev.data.bots, [bot.id], 'the bots whose chats show it, not the person');
     // A thread the bot is answering in: the activity says so, and says again when it is done.
-    const agent = { id: 'sess-phone-thread', status: 'running' };
+    const agent = { id: 'sess-stream-thread', status: 'running' };
     h.agentsById.set(agent.id, agent);
-    api.discussions.add({ key: 'panel:phone-test', botId: bot.id, sessionId: agent.id, rootId: m.id });
+    api.discussions.add({ key: 'panel:stream-test', botId: bot.id, sessionId: agent.id, rootId: m.id });
     await until((e) => e.type === 'activity' && e.data.answering?.[bot.id]?.includes(m.id));
     agent.status = 'idle';
     await until((e) => e.type === 'activity' && !e.data.answering?.[bot.id]);
   } finally {
     ctrl.abort();
   }
-  // Without the token, nothing.
-  assert.equal((await fetch(`http://127.0.0.1:${found.port}/__dsh_bots/events`)).status, 401);
 });

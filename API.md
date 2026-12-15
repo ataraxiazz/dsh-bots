@@ -30,7 +30,7 @@ tools do, and what the plugin stores. It describes the current version; what cha
 - [Handed-over files](#handed-over-files)
 - [Chat channels](#chat-channels)
 - [GitHub Issues](#github-issues)
-- [The phone](#the-phone)
+- [Event stream](#event-stream)
 - [Storage](#storage)
 
 ## Basics
@@ -1408,15 +1408,14 @@ FileRef = { path: string /* the real, absolute path */, name: string /* for show
   image dropped on a composer (images dropped with it are attached) is referenced by its full path when the desktop
   shell gives the dropped `File` an absolute `path`; otherwise (a page is not told where a dropped file is) the picker
   opens anew searching the first such file's name, and the panel says to click it there. The ten-file limit holds.
-- Downloading one (Bots 0.25.3, for the phone, which shows the chips and opens a file tapped):
+- Downloading a referenced file
 
 | Method | Path | Query | Answer |
 |---|---|---|---|
 | GET, HEAD | `referenced` | `?path=<full path>` | the file, as `delivered/…` answers one ([Handed-over files](#handed-over-files)): `content-disposition: attachment`, `x-content-type-options: nosniff`, `cache-control: private, no-cache`, an `etag` (`if-none-match` with it answers 304); 404 unless a logged message or a task references that path, exactly as it keeps it (`files[].path`), and a file is there now |
 
   Since a message may reference any file of this computer, whoever may send messages here may read any file this
-  account can, through this route as through a bot. A Bots before 0.25.3 answers the phone port's `404 { ok: false,
-  reason: 'no such route' }`, and the app asks for an update.
+  account can, through this route as through a bot.
 
 ## Handed-over files
 
@@ -1665,39 +1664,9 @@ project WEB (…). Answers in this thread are comments on the issue, which every
 — logs the message with `need`, and starts the card once the bot has it (`botId` = that bot). In the dispatcher's
 turn, its new work counts toward the card as for a board card.
 
-## The phone
+## Event stream
 
-The DSH Bots app (Bots 0.24, `mobile/`) does not use Harness's web server: its sign-in is a browser's, a launch token
-traded for a cookie bound to a host and port that change on every start. Bots opens a port of its own instead
-(`lib/mobile.mjs`) and registers every route there too, the same paths under `/__dsh_bots/` with the same answers.
-
-| Listener | Address | Token | Host header |
-|---|---|---|---|
-| local | `127.0.0.1:<port>` (7878 unless set; a free port while that one is taken, and 7878 again once it is free, checked every minute) | the one in `mobile.json`, new at every start | `127.0.0.1`, `localhost` or `[::1]`, any port |
-| Tailscale | each Tailscale address (in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` and on Tailscale's interface: `utun*`, `tailscale*`), same port number; switched on in the panel | a paired phone's | that address, any port |
-
-A phone reaches the local listener over SSH: it reads `mobile.json` (`cat .dsh/cache/bots/mobile.json`, else SFTP) and
-forwards to `127.0.0.1:<port>`. The SSH key the app makes is limited to that in `authorized_keys`:
-`restrict,port-forwarding,permitopen="127.0.0.1:7878",command="cat .dsh/cache/bots/mobile.json" ssh-ed25519 …`.
-
-Every request needs `Authorization: Bearer <token>` (compared in constant time), else 401 `{ ok: false, reason:
-'unauthorized' }`. A request with `Origin` or `Sec-Fetch-Site` (a browser's), or with any other Host (DNS rebinding),
-is 403 `{ ok: false, reason: 'forbidden' }`. No CORS header is ever sent. Paths outside `/__dsh_bots/` are 404.
-
-| Method | Path | Where | Body | Answer |
-|---|---|---|---|---|
-| GET | `mobile/hello` | phone port | – | `{ ok, apiVersion: 1, botsVersion, host: { name, os }, via: 'local' \| 'tailscale' }`; the app asks Bots to be updated when `apiVersion` is lower than it needs |
-| POST | `mobile/claim` | Tailscale listener, no token | `{ code, name }` | `{ ok: true, token, deviceId }`, or `{ ok: false, reason: 'invalid' \| 'expired' \| 'too many tries' }`: a code is good once, for 5 minutes; 10 wrong codes in a minute stop the rest of that minute |
-| GET | `mobile` | everywhere | – | `MobileView` |
-| POST | `mobile/settings` | everywhere | `{ local?: boolean, tailscale?: boolean, port?: 1024–65535 }` | `MobileView`; the listeners follow at once |
-| POST | `mobile/pair` | everywhere | – | `{ ok: true, link, svg, expiresAt, address, port }`: `link` is `dshbots://pair?h=<address>&p=<port>&c=<code>&n=<computer name>`, `svg` its QR code (`lib/qr.mjs`); a new code replaces the last. `{ ok: false, reason }` while Tailscale is off or has no address |
-| POST | `mobile/revoke` | everywhere | `{ id }` | `MobileView`; that phone's token is refused from the next request |
-| GET | `mobile/push` | everywhere | – | `{ ok, vapid, relay, phones: PushPhone[] }`: this computer's VAPID public key (base64url, uncompressed P-256) and the relay a phone registers with |
-| POST | `mobile/push/subscribe` | everywhere | `{ endpoint, keys: { p256dh, auth }, name?, lang?: 'zh' \| 'en', kinds?: ('asks' \| 'tasks' \| 'messages')[] }` | `{ ok: true, phone: PushPhone }`; the same `endpoint` again updates that phone. `kinds`: all three unless given |
-| POST | `mobile/push/unsubscribe` | everywhere | `{ endpoint }` or `{ id }` | `{ ok: true, removed }` |
-| POST | `mobile/push/test` | everywhere | `{ id? }` or `{ endpoint? }` (none: every phone) | `{ ok, results: { id, name, result: 'ok' \| 'gone' \| 'failed', failure? }[] }` |
-
-`GET events` (phone port only) is a stream of server-sent events, so the phone need not poll over SSH:
+`GET events` streams server-sent events on the Harness web server.
 
 | Event | Data | When |
 |---|---|---|
@@ -1706,48 +1675,7 @@ is 403 `{ ok: false, reason: 'forbidden' }`. No CORS header is ever sent. Paths 
 | `state` | `{ stamp, version, messageCount }` | at once, then whenever what `GET state` answers changes, `at` aside (checked every 3 s): fetch `state` then |
 | `message` | `{ id, bots, topic?, movedTo? }` | a message was logged or changed; `bots`: the bots whose chats show it (`chat`, else `from` and `to`) |
 
-A comment line (`: ping`) every 25 s keeps the connection, and an SSH channel under it, open.
-
-### Notifications
-
-Notifications are [Web Push](https://www.rfc-editor.org/rfc/rfc8030): the app registers the phone with the push relay
-(`relay/`, `https://dshbots.cclsp.top` unless `DSH_BOTS_PUSH_RELAY` names another) for this computer's VAPID key, which
-gives it an endpoint, and subscribes here with that endpoint and the phone's own keys. Bots encrypts each notification
-for that phone (RFC 8291, aes128gcm) and signs the request (VAPID, RFC 8292); the relay passes the ciphertext to APNs or
-FCM and cannot read it. A `404` or `410` from the relay drops the phone; one that kept failing for 14 days is dropped too.
-
-What is pushed, each to the phones whose `kinds` include it, and only while the person is away (the panel asked Harness's
-server for nothing in the last 20 s, or, on a Mac, the keyboard and mouse were idle for two minutes):
-
-| Kind | When | Decrypted payload |
-|---|---|---|
-| `asks` | a question or approval starts waiting (state `asks`) | `{ title, body, kind: 'ask', ask, bot, task?, badge }`, urgency `high` |
-| `tasks` | a task becomes `failed` or `stalled` | `{ title, body, kind: 'task', task, bot, badge }` |
-| `messages` | a bot answers in the panel's chat (`reply` to `user`, not sent to a chat app) | `{ title, body, kind: 'message', bot, msg, topic?, badge }` |
-
-`title` and `body` are in the phone's `lang`; `body` is one line of at most 200 characters. `badge`: questions waiting plus
-tasks that need the person and ask nothing. The `Topic` header (a hash of `ask-<id>`, `task-<id>` or `chat-<botId>`)
-lets a newer notification replace an older one of the same thing.
-
-```ts
-PushPhone = { id, name, lang, kinds, createdAt, okAt?, failedAt?, failure? }
-```
-
-```ts
-MobileView = {
-  ok: true, apiVersion: 1, port,                       // the port set (7878 by default)
-  local: { on, running, port?, fallback?: 'in use', error?, file },   // file: where mobile.json is
-  tailscale: { on, addresses: string[], error? },      // 'no Tailscale address', 'in use', …
-  devices: { id, name, createdAt, lastSeenAt }[],      // phones paired over Tailscale, at most 20
-  pairing?: { expiresAt },                             // a code waits to be claimed
-}
-```
-
-`mobile.json` (mode 0600): `{ v: 1, apiVersion, port, token, botsVersion, pid, startedAt }`; with SSH access switched off,
-`{ v: 1, off: true, apiVersion, botsVersion, pid }`, so the app can tell that from a Harness that is not running. It is
-removed when Bots stops, if it is still this process's (`pid`): another Harness on the same folder may have written its own. `devices.json` (mode 0600): `{ version: 1, local, tailscale, port, devices: {
-id, name, hash /* SHA-256 of the token */, createdAt, lastSeenAt }[] }`; `lastSeenAt` is written at most every 10
-minutes.
+A comment line (`: ping`) every 25 s keeps the connection open.
 
 ## Storage
 
@@ -1774,8 +1702,6 @@ JSON in its shape is set aside as `<name>.corrupt-<ms>` and starts empty; a `tic
 | `skills/` | the files of imported skills |
 | `avatars/` | avatar pictures |
 | `seeded` | written once the first team was made, so an emptied roster is not seeded again |
-| `mobile.json`, `devices.json` | [the phone](#the-phone): where the local listener is and its token; the switches, the port and the paired phones |
-| `push.json`, `push-key.pem` | [notifications](#notifications) (mode 0600): the phones that get them, with their endpoints and keys; this computer's VAPID key |
 
 ```ts
 Discussion = {

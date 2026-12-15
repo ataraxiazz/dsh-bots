@@ -8911,158 +8911,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       );
     }
 
-    /**
-     * Settings → Phone (Bots 0.24): the DSH Bots app's way in (lib/mobile.mjs). Unlike the rest of Settings,
-     * what changes here takes effect at once, without Save: the switches restart the phone port.
-     */
-    function PhoneSection({ t, toast, row }) {
-      const [v, setV] = useState(null);
-      const [port, setPort] = useState('');
-      const [pairing, setPairing] = useState(null);
-      const [busy, setBusy] = useState(false);
-      const [now, setNow] = useState(Date.now());
-      const took = (r) => {
-        if (r?.ok === false) return toast(r.reason || t('saveFailed'), 'error');
-        if (!r) return toast(t('saveFailed'), 'error');
-        setV(r);
-        setPort(String(r.port ?? ''));
-        if (!r.tailscale?.on) setPairing(null);
-      };
-      const load = () => getJson('mobile').then((r) => r?.ok && took(r));
-      useEffect(() => {
-        void load();
-      }, []);
-      // The pairing code's countdown; the list of phones follows when one is paired.
-      useEffect(() => {
-        if (!pairing) return undefined;
-        const id = setInterval(() => {
-          setNow(Date.now());
-          void getJson('mobile').then((r) => {
-            if (!r?.ok) return;
-            setV(r);
-            if (!r.pairing) setPairing(null);
-          });
-        }, 2000);
-        return () => clearInterval(id);
-      }, [pairing]);
-      const apply = (body) => {
-        setBusy(true);
-        return postJson('mobile/settings', body)
-          .then(took)
-          .finally(() => setBusy(false));
-      };
-      const pair = () => {
-        setBusy(true);
-        postJson('mobile/pair', {})
-          .then((r) => (r?.ok ? (setPairing(r), setNow(Date.now())) : toast(r?.reason || t('saveFailed'), 'error')))
-          .finally(() => setBusy(false));
-      };
-      const remove = (d) => postJson('mobile/revoke', { id: d.id }).then(took);
-      // Phones that get notifications (Bots 0.24): subscribed from the app.
-      const [push, setPush] = useState(null);
-      const loadPush = () => getJson('mobile/push').then((r) => r?.ok && setPush(r));
-      useEffect(() => {
-        void loadPush();
-      }, []);
-      const testPush = (p) => {
-        setBusy(true);
-        postJson('mobile/push/test', { id: p.id })
-          .then((r) => (r?.ok ? toast(t('phoneNotifySent')) : toast(t('phoneNotifyFailed', { error: r?.results?.[0]?.failure || r?.reason || '' }), 'error')))
-          .finally(() => (setBusy(false), void loadPush()));
-      };
-      const unsubscribe = (p) => postJson('mobile/push/unsubscribe', { id: p.id }).then(() => loadPush());
-      if (!v) return h(Section, { title: t('setPhone'), hint: t('setPhoneHint') }, h('div', { style: { fontSize: SMALL, color: C.faint } }, t('loading')));
-      const note = (text, color = C.faint) => h('div', { style: { fontSize: TINY, color, lineHeight: 1.5 } }, text);
-      const local = v.local ?? {};
-      const ts = v.tailscale ?? {};
-      const left = pairing ? Math.max(0, Math.ceil((pairing.expiresAt - now) / 1000)) : 0;
-      return h(
-        Section,
-        { title: t('setPhone'), hint: t('setPhoneHint') },
-        row(t('phoneSsh'), t('phoneSshHint'), h(Switch, { on: local.on, disabled: busy, onChange: (on) => apply({ local: on }), title: t('phoneSsh'), 'data-dsh-bots-setting': 'phoneSsh' })),
-        local.on
-          ? note(
-              local.error ? t('phoneSshError', { error: local.error }) : local.fallback ? t('phoneSshFallback', { want: v.port, port: local.port }) : local.running ? t('phoneSshOn', { port: local.port }) : t('loading'),
-              local.error || local.fallback ? C.warn : C.faint,
-            )
-          : null,
-        row(
-          t('phonePort'),
-          t('phonePortHint'),
-          h(
-            'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-            h(Input, { type: 'number', min: 1024, max: 65535, value: port, onChange: (e) => setPort(e.target.value), 'data-dsh-bots-setting': 'phonePort', style: { width: 100 } }),
-            h(Btn, { size: 'sm', disabled: busy || String(v.port) === port.trim(), onClick: () => apply({ port: Number(port) }) }, t('phoneApply')),
-          ),
-        ),
-        row(t('phoneTailscale'), t('phoneTailscaleHint'), h(Switch, { on: ts.on, disabled: busy, onChange: (on) => apply({ tailscale: on }), title: t('phoneTailscale'), 'data-dsh-bots-setting': 'phoneTailscale' })),
-        ts.on
-          ? ts.addresses?.length
-            ? h(
-                'div',
-                { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-                note(t('phoneTailscaleOn', { addresses: ts.addresses.map((a) => (a.includes(':') ? `[${a}]` : a)).join(', '), port: v.port })),
-                ts.error ? note(t('phoneSshError', { error: ts.error }), C.warn) : null,
-                pairing && left > 0
-                  ? h(
-                      'div',
-                      { className: 'dshb-card', 'data-dsh-bots-phone-pairing': true, style: { display: 'flex', gap: 14, alignItems: 'center' } },
-                      h('div', { style: { width: 168, height: 168, flex: '0 0 auto', background: '#fff', borderRadius: 8, overflow: 'hidden' }, dangerouslySetInnerHTML: { __html: pairing.svg } }),
-                      h(
-                        'div',
-                        { style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 } },
-                        h('div', { style: { fontWeight: 600, fontSize: SMALL } }, t('phonePairScan')),
-                        note(t('phonePairLeft', { n: Math.floor(left / 60), s: String(left % 60).padStart(2, '0') })),
-                        h('code', { style: { fontSize: TINY, color: C.muted, wordBreak: 'break-all', userSelect: 'all' } }, pairing.link),
-                      ),
-                    )
-                  : h('div', null, h(Btn, { size: 'sm', disabled: busy, onClick: pair, 'data-dsh-bots-phone-pair': true }, t('phonePair'))),
-              )
-            : note(t('phoneTailscaleNone', { error: ts.error && ts.error !== 'no Tailscale address' ? ts.error : '' }), C.warn)
-          : null,
-        v.devices?.length
-          ? h(
-              'div',
-              { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-              h('div', { style: { fontWeight: 600, fontSize: SMALL } }, t('phoneDevices')),
-              v.devices.map((d) =>
-                h(
-                  'div',
-                  { key: d.id, 'data-dsh-bots-phone-device': d.id, style: { display: 'flex', alignItems: 'center', gap: 10 } },
-                  h('div', { style: { flex: 1, minWidth: 0 } }, h('div', { style: { fontSize: SMALL } }, d.name), note(t('phoneDeviceSeen', { paired: fmtDate(d.createdAt), seen: fmtAgo(t, d.lastSeenAt) }))),
-                  h(Btn, { size: 'sm', kind: 'ghost', onClick: () => remove(d) }, t('phoneRemove')),
-                ),
-              ),
-            )
-          : null,
-        push
-          ? h(
-              'div',
-              { style: { display: 'flex', flexDirection: 'column', gap: 6 }, 'data-dsh-bots-phone-notify': true },
-              h('div', { style: { fontWeight: 600, fontSize: SMALL } }, t('phoneNotify')),
-              note(t('phoneNotifyHint')),
-              push.phones?.length
-                ? push.phones.map((p) =>
-                    h(
-                      'div',
-                      { key: p.id, 'data-dsh-bots-phone-notify-row': p.id, style: { display: 'flex', alignItems: 'center', gap: 10 } },
-                      h(
-                        'div',
-                        { style: { flex: 1, minWidth: 0 } },
-                        h('div', { style: { fontSize: SMALL } }, p.name),
-                        p.failedAt ? note(t('phoneNotifyFailing', { since: fmtAgo(t, p.failedAt), error: p.failure ?? '' }), C.warn) : note(p.okAt ? t('phoneNotifyOk', { seen: fmtAgo(t, p.okAt) }) : t('phoneNotifyNever')),
-                      ),
-                      h(Btn, { size: 'sm', disabled: busy, onClick: () => testPush(p) }, t('phoneNotifyTest')),
-                      h(Btn, { size: 'sm', kind: 'ghost', onClick: () => unsubscribe(p) }, t('phoneRemove')),
-                    ),
-                  )
-                : note(t('phoneNotifyNone')),
-            )
-          : null,
-      );
-    }
-
     /** Task limits the Host uses when its settings do not say (lib/tickets.mjs, lib/watchdog.mjs). */
     const TICKET_DEFAULTS = { maxWorking: 4, stallMinutes: 20, archiveHours: 24 };
     const numberOr = (v, d, min) => {
@@ -9160,7 +9008,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 ),
                 row(t('setDream'), t('setDreamHint'), h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } }, h(Input, { type: 'time', value: form.memory.dreamTime, disabled: !form.memory.dream, onChange: (e) => set('memory', { dreamTime: e.target.value }), style: { width: 136 } }), h(Switch, { on: form.memory.dream, onChange: (v) => set('memory', { dream: v }), title: t('setDream'), 'data-dsh-bots-setting': 'dream' }))),
               ),
-              h(PhoneSection, { key: 'phone', t, toast, row }),
             ],
       );
     }
@@ -11575,35 +11422,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         routerNoticeOpen: 'Open its profile',
         routerNoticeOk: 'Got it',
         setTasks: 'Tasks',
-        setPhone: 'Phone',
-        setPhoneHint: 'Use Bots from your phone with the DSH Bots app. Changes here take effect at once, without Save.',
-        phoneSsh: 'Over SSH',
-        phoneSshHint: 'The app signs in to this computer over SSH and connects to Bots on it. On a Mac, turn on System Settings → General → Sharing → Remote Login. In the app, add this computer with SSH.',
-        phoneSshOn: 'Listening on 127.0.0.1:{port}, for this computer only.',
-        phoneSshFallback: 'Port {want} is taken, so 127.0.0.1:{port} is used for now: a key the app made (allowed only port {want}) cannot connect. Bots switches back once the port is free.',
-        phoneSshError: 'Not listening: {error}',
-        phonePort: 'Port',
-        phonePortHint: 'Shared by SSH and Tailscale. If you change it, change the port in the key line the app gave you too.',
-        phoneApply: 'Apply',
-        phoneTailscale: 'Tailscale, direct',
-        phoneTailscaleHint: 'A phone in the same tailnet connects straight to this computer’s Tailscale address, with no Remote Login. Each phone pairs once.',
-        phoneTailscaleOn: 'Listening on {addresses}, port {port}.',
-        phoneTailscaleNone: 'No Tailscale address found on this computer. Is Tailscale on? {error}',
-        phonePair: 'Pair a phone',
-        phonePairScan: 'Scan this with the DSH Bots app',
-        phonePairLeft: 'Good for one phone, {n}:{s} left.',
-        phoneDevices: 'Paired phones',
-        phoneDeviceSeen: 'Paired {paired} · last used {seen}',
-        phoneRemove: 'Remove',
-        phoneNotify: 'Notifications',
-        phoneNotifyHint: 'While you are away from this computer, these phones hear when a bot asks you something, a task fails or stalls, or a bot answers you.',
-        phoneNotifyNone: 'No phone gets notifications yet: turn them on in the DSH Bots app.',
-        phoneNotifyTest: 'Send a test',
-        phoneNotifySent: 'Test notification sent',
-        phoneNotifyFailed: 'Could not send it: {error}',
-        phoneNotifyOk: 'Last delivered {seen}',
-        phoneNotifyNever: 'Nothing sent yet',
-        phoneNotifyFailing: 'Failing since {since}: {error}',
         setChat: 'Chat',
         setBotMessages: 'Messages between bots',
         setBotMessagesHint_line: 'One line each: who hands what to whom, its stage and time. A click opens the task.',
@@ -12808,35 +12626,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         routerNoticeOpen: '打开它的资料页',
         routerNoticeOk: '知道了',
         setTasks: '任务',
-        setPhone: '手机',
-        setPhoneHint: '用 DSH Bots App 在手机上使用 Bots。这一节的改动立即生效，不用点保存。',
-        phoneSsh: '经 SSH 连接',
-        phoneSshHint: 'App 经 SSH 登录这台电脑，再连到这里的 Bots。Mac 上要打开 系统设置 → 通用 → 共享 → 远程登录。在 App 里添加电脑时选 SSH。',
-        phoneSshOn: '正在监听 127.0.0.1:{port}，只有这台电脑自己能连。',
-        phoneSshFallback: '端口 {want} 被占用，暂时用 127.0.0.1:{port}：App 生成的密钥只允许连 {want}，现在连不上。端口空出来后会自动换回。',
-        phoneSshError: '没有在监听：{error}',
-        phonePort: '端口',
-        phonePortHint: 'SSH 和 Tailscale 共用。改了以后，App 给你的那行密钥里的端口也要改。',
-        phoneApply: '应用',
-        phoneTailscale: 'Tailscale 直连',
-        phoneTailscaleHint: '手机和这台电脑在同一个 tailnet 里时，直接连这台电脑的 Tailscale 地址，不用开远程登录。每台手机配对一次。',
-        phoneTailscaleOn: '正在监听 {addresses}，端口 {port}。',
-        phoneTailscaleNone: '这台电脑上没找到 Tailscale 地址，Tailscale 开了吗？{error}',
-        phonePair: '配对手机',
-        phonePairScan: '用 DSH Bots App 扫这个码',
-        phonePairLeft: '只能配对一台手机，还剩 {n}:{s}。',
-        phoneDevices: '已配对的手机',
-        phoneDeviceSeen: '{paired} 配对 · {seen}用过',
-        phoneRemove: '移除',
-        phoneNotify: '通知',
-        phoneNotifyHint: '你不在这台电脑前时，bot 问你问题、任务失败或卡住、bot 回复你，这些手机会收到通知。',
-        phoneNotifyNone: '还没有手机开启通知：在 DSH Bots App 里打开。',
-        phoneNotifyTest: '发一条测试',
-        phoneNotifySent: '测试通知已发出',
-        phoneNotifyFailed: '没发出去：{error}',
-        phoneNotifyOk: '{seen}送达过',
-        phoneNotifyNever: '还没发过',
-        phoneNotifyFailing: '从 {since} 起发不出去：{error}',
         setChat: '聊天',
         setBotMessages: 'Bot 之间的消息',
         setBotMessagesHint_line: '每条一行：谁把什么交给谁、进度和时间。点一下打开任务。',

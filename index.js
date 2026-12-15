@@ -60,9 +60,6 @@ import { checkTickets, isEmptyResponse, isTransient, requesterReminders, retryDe
 import { isLiveSubscriber, isPanelThread, isTopicThread, panelThreadKey, panelTopicOf, parseThreadKey, threadLabel, toThreadKey } from './lib/threads.mjs';
 import { cleanDay, createMemory, dreamBotPrompt, dreamSquadPrompt, dreamTeamPrompt, isProjectScope, KINDS as MEMORY_KINDS, languageOf, looksSecret, parseJsonReply, reflectionPrompt, searchTickets, squadOf, squadScope } from './lib/memory.mjs';
 import { createTopics, rotationReason } from './lib/topics.mjs';
-import { createMobileGateway } from './lib/mobile.mjs';
-import { qrSvg } from './lib/qr.mjs';
-import { askNote, createPush, idleSeconds, messageNote, notifiesOf, taskNote } from './lib/push.mjs';
 import { createImages, IMAGE_TYPES, idList, imageId, imageNoteText, imageView, MAX_MESSAGE_IMAGES, refsInContent } from './lib/images.mjs';
 import { fileNoteText, fileRefs, MAX_MESSAGE_FILES, pickerFiles, resolveFile, resolveFiles } from './lib/files.mjs';
 import { attachmentHeader, deliveredKey, deliveredOf, deliveredRefs, deliveredView, pickDelivered } from './lib/delivered.mjs';
@@ -244,13 +241,6 @@ export function apply(ctx, config, deps = {}) {
   const setTimer = deps.setTimeout ?? setTimeout;
   const clearTimer = deps.clearTimeout ?? clearTimeout;
   const store = createStore(dir);
-  // The phone port (Bots 0.24, lib/mobile.mjs): the DSH Bots app reaches the routes below there. It listens only
-  // while Harness's web server is mounted (see mountRoutes).
-  const mobile = createMobileGateway({ dir, version: VERSION, logger: ctx.logger, qr: qrSvg, ...(deps.mobile ?? {}) });
-  // Notifications on the phone (Bots 0.24): see "notifications" below.
-  const push = createPush({ dir, logger: ctx.logger, now: nowMs, ...(deps.push ?? {}) });
-  /** When the panel last asked Harness's server for anything (it polls while it is shown). */
-  let panelSeenAt = 0;
   // The team's apps (Bots 0.23): added once, used by the bots connected to them.
   const library = createAppStore(dir);
   if (!library.exists()) {
@@ -5827,95 +5817,6 @@ export function apply(ctx, config, deps = {}) {
     }, 'bots: topics and memory upkeep');
   }
 
-  // --- notifications on the phone (Bots 0.24) -----------------------------------------------------
-  /**
-   * What the person would want to hear about while away, pushed to each phone that subscribed (lib/push.mjs):
-   * a question or approval waiting for them (`asks`), a task that failed or stalled (`tasks`), and a bot's answer
-   * in the panel's chat (`messages`; one sent to a chat app says it there). Nothing is pushed while the person is
-   * at the computer: the panel asked Harness's server for something in the last 20 s and, on a Mac, the keyboard or
-   * mouse was used in the last two minutes.
-   */
-  const AT_COMPUTER_MS = 20_000;
-  const IDLE_AWAY_S = 120;
-  async function atComputer() {
-    if (deps.atComputer) return deps.atComputer();
-    if (nowMs() - panelSeenAt > AT_COMPUTER_MS) return false;
-    const idle = await idleSeconds();
-    return idle === null || idle < IDLE_AWAY_S;
-  }
-  const nameOfBot = (id) => store.get(id)?.name || 'Bot';
-  /** How many things wait for the person (the app's 待处理 count): questions, and tasks that need them and ask nothing. */
-  function waitingCount() {
-    const asking = pendingAsks().length;
-    const tasks = tickets.list({ archived: false }).filter((t) => needsPerson(t) && !askingIn(t.sessionId)).length;
-    return asking + tasks;
-  }
-  const notified = { asks: new Set(), tasks: new Map(), primed: false };
-  let notifying = false;
-  /** Every 2 s: questions and troubled tasks that are new since the last look. */
-  async function notifyTick() {
-    if (notifying) return;
-    notifying = true;
-    try {
-      const asking = pendingAsks();
-      const freshAsks = asking.filter((a) => !notified.asks.has(a.id) && !a.continued);
-      notified.asks = new Set(asking.map((a) => a.id));
-      const freshTasks = [];
-      const troubled = new Map();
-      for (const t of tickets.list({ archived: false })) {
-        const stage = stageOf(t);
-        if (stage !== 'failed' && stage !== 'stalled') continue;
-        const key = `${stage}:${t.ended?.at ?? t.stalledAt ?? ''}:${t.reports.at(-1)?.at ?? ''}`;
-        troubled.set(t.id, key);
-        if (notified.tasks.get(t.id) !== key) freshTasks.push({ t, stage });
-      }
-      notified.tasks = troubled;
-      // What was already so when Bots started is not news.
-      if (!notified.primed) return void (notified.primed = true);
-      if (push.count === 0 || (freshAsks.length === 0 && freshTasks.length === 0) || (await atComputer())) return;
-      const badge = waitingCount();
-      for (const a of freshAsks) {
-        await push.send({
-          kind: 'asks',
-          tag: `ask-${a.id}`,
-          urgency: 'high',
-          payload: (lang) => ({ ...askNote(a, nameOfBot(a.botId), lang), kind: 'ask', ask: a.id, bot: a.botId, ...(a.ticketId ? { task: a.ticketId } : {}), badge }),
-        });
-      }
-      for (const { t, stage } of freshTasks) {
-        await push.send({ kind: 'tasks', tag: `task-${t.id}`, payload: (lang) => ({ ...taskNote(t, stage, nameOfBot(t.botId), lang), kind: 'task', task: t.id, bot: t.botId, badge }) });
-      }
-    } catch (error) {
-      ctx.logger?.info?.(`bots: notifications: ${error?.message ?? error}`);
-    } finally {
-      notifying = false;
-    }
-  }
-  /** A bot's answer, as it is logged. */
-  async function notifyMessage(m) {
-    try {
-      if (push.count === 0 || !notifiesOf(m) || (await atComputer())) return;
-      const bot = m.chat || m.from;
-      const badge = waitingCount();
-      await push.send({
-        kind: 'messages',
-        tag: `chat-${bot}`,
-        payload: (lang) => ({ ...messageNote(m, nameOfBot(m.from), lang), kind: 'message', bot, msg: m.id, ...(m.topic && m.topic !== m.id ? { topic: m.topic } : {}), badge }),
-      });
-    } catch (error) {
-      ctx.logger?.info?.(`bots: notifications: ${error?.message ?? error}`);
-    }
-  }
-  ctx.effect(() => {
-    const timer = setInterval(() => void notifyTick(), deps.notifyMs ?? 2000);
-    timer.unref?.();
-    const off = store.onMessage((m, { patch }) => void (patch ? null : notifyMessage(m)));
-    return () => {
-      clearInterval(timer);
-      off();
-    };
-  }, 'bots: notifications on the phone');
-
   // --- usage, memory and settings for the page ---------------------------------------------------
   function usageReport(url) {
     const tz = url.searchParams.has('tz') ? Number(url.searchParams.get('tz')) : NaN;
@@ -6057,7 +5958,6 @@ export function apply(ctx, config, deps = {}) {
       const topic = topics.peek(b.id);
       return {
         ...publicBot(b),
-        // The letters of an initials avatar as the panel draws them (Bots 0.24: the phone has no pinyin collator).
         initials: (typeof b.avatar?.text === 'string' && b.avatar.text.trim()) || initialsOf(b.name),
         skills,
         status: botStatus(b),
@@ -6143,7 +6043,7 @@ export function apply(ctx, config, deps = {}) {
     for (const b of store.list()) bots[b.id] = { status: botStatus(b), ...liveOf(b) };
     return { ok: true, at: nowMs(), bots, taskActivity: taskActivity(), answering: answeringThreads() };
   }
-  /** The panel threads a bot is answering in now, by bot: `{botId: [rootId, …]}` (the phone's chat follows them, Bots 0.24). */
+  /** The panel threads a bot is answering in now, by bot: `{botId: [rootId, …]}`. */
   function answeringThreads() {
     const out = {};
     for (const d of discussions.list({ archived: false })) {
@@ -6560,17 +6460,6 @@ export function apply(ctx, config, deps = {}) {
 
   const routes = {
     teams: { get: () => teamsView() },
-    // The phone (Bots 0.24): the panel's Settings → Phone. `mobile/hello` and `mobile/claim` are answered by the
-    // phone port itself (lib/mobile.mjs).
-    mobile: { get: () => mobile.view() },
-    'mobile/settings': { post: (body) => mobile.configure(body) },
-    'mobile/pair': { post: () => mobile.pair() },
-    'mobile/revoke': { post: (body) => mobile.revoke(body) },
-    // Notifications (Bots 0.24): the key and relay a phone registers with, then its subscription.
-    'mobile/push': { get: () => push.info() },
-    'mobile/push/subscribe': { post: (body) => push.subscribe(body) },
-    'mobile/push/unsubscribe': { post: (body) => push.unsubscribe(body) },
-    'mobile/push/test': { post: (body) => push.test(body) },
     // Projects (Bots 0.12): what the cards on the board are filed under.
     projects: { get: () => ({ items: projects.list().map(projectView) }) },
     'projects/save': {
@@ -7174,7 +7063,6 @@ export function apply(ctx, config, deps = {}) {
           }
           case 'drop':
             return { ok: true, ...needView(dropNeed(n, 'user')) };
-          // Bots 0.24 (the phone's board): the dispatcher's `bot_need merge`, for the person.
           case 'merge': {
             const into = needByRef(body.into);
             if (!into) throw new Error(`no card ${String(body.into ?? '').trim() || '(give `into`: the card that stays)'}`);
@@ -7283,16 +7171,10 @@ export function apply(ctx, config, deps = {}) {
     void pump();
   }
 
-  /** Every route goes to Harness's web server (the panel) and to the phone port (the app), which then listens. */
+  /** Register the plugin routes on the Harness web server. */
   const mountRoutes = (scope) => {
     if (!scope.webServer?.register) return;
-    const targets = [scope.webServer, mobile.registry];
-    const web = { register: (route) => {
-      // What comes through Harness's server is the panel, shown somewhere: noted, so the phone is not buzzed meanwhile.
-      const seen = { ...route, handler: (req, res) => ((panelSeenAt = nowMs()), route.handler(req, res)) };
-      const offs = targets.map((t) => t.register(t === scope.webServer ? seen : route));
-      return () => offs.forEach((off) => typeof off === 'function' && off());
-    } };
+    const web = scope.webServer;
     for (const head of Object.keys(paramRoutes)) {
       scope.effect(() =>
         web.register({
@@ -7328,12 +7210,7 @@ export function apply(ctx, config, deps = {}) {
     scope.effect(() => web.register({ kind: 'prefix', path: `${R}/delivered`, handler: (req, res) => serveDelivered(req, res) }));
     scope.effect(() => web.register({ kind: 'exact', path: `${R}/referenced`, handler: (req, res) => serveReferenced(req, res) }));
     scope.effect(() => web.register({ kind: 'prefix', path: `${R}/logo`, handler: (req, res) => serveLogo(req, res) }));
-    // The event stream is the phone's only (Harness's server may hold a response back).
-    scope.effect(() => mobile.registry.register({ kind: 'exact', path: `${R}/events`, handler: (req, res) => serveEvents(req, res) }));
-    scope.effect(() => {
-      void mobile.start().catch((error) => ctx.logger?.warn?.(`bots: the phone port: ${error?.message ?? error}`));
-      return () => void mobile.stop();
-    });
+    scope.effect(() => web.register({ kind: 'exact', path: `${R}/events`, handler: (req, res) => serveEvents(req, res) }));
   };
 
   if (typeof ctx.inject === 'function') ctx.inject(['webServer'], mountRoutes);
@@ -7387,7 +7264,7 @@ export function apply(ctx, config, deps = {}) {
   /**
    * `${R}/referenced?path=<full path>` (Bots 0.25.3): a file of this computer that a person's message or a task
    * references (`files`), downloaded from where it is now, as a handed-over file is. Only a path a logged message or a
-   * task names is served (the phone shows those as chips and opens them); any other path, or one that is no file now,
+   * task names is served; any other path, or one that is no file now,
    * is a 404.
    */
   function serveReferenced(req, res) {
@@ -7404,7 +7281,7 @@ export function apply(ctx, config, deps = {}) {
 
   /**
    * A file of this computer as a download (`delivered`, `referenced`): never shown as a page of this origin. Its ETag
-   * is its size and time of change: the phone keeps a file it downloaded and asks with `If-None-Match` before
+   * is its size and time of change: the client keeps a file it downloaded and asks with `If-None-Match` before
    * downloading it again (Bots 0.24.1); a 304 says its copy is the file as it is now. No `path`, or no file there now:
    * a 404.
    */
@@ -7442,11 +7319,11 @@ export function apply(ctx, config, deps = {}) {
   }
 
   /**
-   * `${R}/events` (Bots 0.24): what changed, as server-sent events, so the phone need not poll over SSH.
+   * Server-sent events for activity, state and message changes.
    * `activity` (activityView) when what runs changes, checked every second; `state` with a stamp when the state
    * the panel shows changes, checked every 3 s (the app then fetches `state`); `message` at once when a message is
    * logged or changed, with the bots whose chats show it (`chat`, else `from` and `to`) and its thread. A comment
-   * every 25 s keeps the connection (and the SSH channel under it) open.
+   * every 25 s keeps the connection open.
    */
   function serveEvents(req, res, { activityMs = 1000, stateMs = 3000, pingMs = 25_000 } = deps.events ?? {}) {
     if (req.method !== 'GET') {
@@ -7507,7 +7384,7 @@ export function apply(ctx, config, deps = {}) {
 
   /** For tests: which per-Session records this process still keeps for `sessionId`. */
   const tracked = (sessionId) => ({ trigger: trigger.has(sessionId), answered: answered.has(sessionId), turn: turnState.has(sessionId), delivered: deliveredIds.has(sessionId), history: historyRead.has(sessionId) });
-  return { mobile, store, discussions, library, state, deliver, install, reconcile, installed, routes, channels, memory, ledger, topics, settings, newTopic, dream, sweep, serveDelivered, serveReferenced, userSend: async (...a) => (await userSend(...a)).sessionId, panelSend: userSend, openTasks, codexSync, finishTask, tickets, slots, pump, botOfSession, request, ticketView, ticketUpkeep, watch, startup, recoverTickets, tracked, migrateTeams };
+  return { store, discussions, library, state, deliver, install, reconcile, installed, routes, channels, memory, ledger, topics, settings, newTopic, dream, sweep, serveDelivered, serveReferenced, userSend: async (...a) => (await userSend(...a)).sessionId, panelSend: userSend, openTasks, codexSync, finishTask, tickets, slots, pump, botOfSession, request, ticketView, ticketUpkeep, watch, startup, recoverTickets, tracked, migrateTeams };
 }
 
 function serveAvatar(dir, req, res) {
