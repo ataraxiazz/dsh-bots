@@ -7411,27 +7411,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       return { add, edit, dialogs, busy };
     }
 
-    /** Installing Open Computer Use: one install serves every bot. */
-    function useInstalls({ t, toast }) {
-      const [installing, setInstalling] = useState(false);
-      const installOcu = () => {
-        setInstalling(true);
-        void postJson('ocu/install', {})
-          .then((r) => {
-            if (r?.ok) toast(t('ocuInstallDone', { version: r.version ?? '' }));
-            else toast(r?.reason || t('ocuInstallFailed'), 'error');
-            return loadCatalog(true);
-          })
-          .finally(() => setInstalling(false));
-      };
-      return { installing, installOcu };
-    }
-
     /**
      * The app library: search, then a category, else Featured on top and every category below. `added`: the
      * kinds the team has (a card says so; another one of a kind can still be added, with its own key).
      */
-    function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, head }) {
+    function AppGallery({ t, lang, catalog, added, busy, onAdd, head }) {
       const entries = Array.isArray(catalog?.templates) ? catalog.templates : [];
       const categories = Array.isArray(catalog?.categories) ? catalog.categories : [];
       const [q, setQ] = useState('');
@@ -7439,28 +7423,25 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const needle = q.trim().toLowerCase();
       const catLabel = (id) => pick(categories.find((c) => c.id === id), lang) || id;
       const matches = (e) => !needle || [e.id, e.serverName, pick(e.name, 'en'), pick(e.name, 'zh'), pick(e.description, 'en'), pick(e.description, 'zh'), catLabel(e.category)].some((s) => str(s).toLowerCase().includes(needle));
-      const ocuEntry = entries.find((e) => e.id === 'open-computer-use');
       const card = (e) => h(AppCard, { key: e.id, t, lang, entry: e, added: added.has(e.id) && !e.custom, busy, onAdd: () => onAdd(e), region: e.region === 'cn' ? t('regionCn') : '' });
       const grid = (list) => h('div', { 'data-dsh-bots-gallery-grid': true, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(232px, 1fr))', gap: 10 } }, list.map(card));
       const subhead = (text, n) => h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6, fontSize: SMALL, fontWeight: 700, color: C.primary, margin: '6px 0 0' } }, text, n !== undefined ? h('span', { style: { fontSize: TINY, fontWeight: 500, color: C.faint } }, n) : null);
-      const ocuCard = ocuEntry ? h(OcuCard, { t, lang, entry: ocuEntry, ocu: catalog?.ocu, added: added.has('open-computer-use'), busy, installing: installs.installing, onAdd: () => onAdd(ocuEntry), onInstall: installs.installOcu, onRecheck: () => void loadCatalog(true) }) : null;
       const column = (...children) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, ...children);
       let gallery;
       if (entries.length === 0) gallery = h('div', { style: { fontSize: SMALL, color: C.faint } }, catalog ? t('noTemplates') : t('loading'));
       else if (needle) {
         const found = entries.filter(matches);
         gallery = found.length ? grid(found) : h('div', { style: { fontSize: SMALL, color: C.faint, padding: '16px 0' } }, t('noAppMatch', { q: q.trim() }));
-      } else if (cat === 'featured') gallery = column(ocuCard, grid(entries.filter((e) => e.featured && e.id !== 'open-computer-use')));
-      else if (cat !== 'all') gallery = column(cat === 'computer' ? ocuCard : null, grid(entries.filter((e) => e.category === cat && e.id !== 'open-computer-use')));
+      } else if (cat === 'featured') gallery = grid(entries.filter((e) => e.featured));
+      else if (cat !== 'all') gallery = grid(entries.filter((e) => e.category === cat));
       else
         gallery = column(
           subhead(t('featured')),
-          ocuCard,
-          grid(entries.filter((e) => e.featured && e.id !== 'open-computer-use')),
+          grid(entries.filter((e) => e.featured)),
           categories
             .filter((c) => entries.some((e) => e.category === c.id))
             .map((c) => {
-              const list = entries.filter((e) => e.category === c.id && e.id !== 'open-computer-use');
+              const list = entries.filter((e) => e.category === c.id);
               return list.length ? h('div', { key: c.id, style: { display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 } }, subhead(pick(c, lang), list.length), grid(list)) : null;
             }),
         );
@@ -7494,7 +7475,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const [importing, setImporting] = useState(false);
       const external = useLoaded('external', 'apps/external');
       const extItems = Array.isArray(external?.items) ? external.items : [];
-      const installs = useInstalls({ t, toast });
       const dialogs = useAppDialogs({ t, toast, lang, entries, apps, bots });
       const entryOf = (app) => entries.find((e) => e.id === app.template) ?? null;
       // The install states are the Host's: read again whenever this view shows.
@@ -7566,7 +7546,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 added: new Set(apps.map((a) => a.template)),
                 busy: dialogs.busy,
                 onAdd: (e) => dialogs.add(e, []),
-                installs,
                 head: extItems.length ? h(ExternalCard, { t, items: extItems, onOpen: () => setImporting(true) }) : null,
               }),
             ),
@@ -7662,7 +7641,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const [adding, setAdding] = useState(false);
       const [confirm, setConfirm] = useState(null);
       const [busy, setBusy] = useState(false);
-      const installs = useInstalls({ t, toast });
       const dialogs = useAppDialogs({ t, toast, lang, entries, apps: teamApps, bots });
       const entryOf = (app) => entries.find((e) => e.id === app.template) ?? null;
       const teamApp = (app) => teamApps.find((a) => a.id === app.id) ?? app;
@@ -7777,7 +7755,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                   setAdding(false);
                   dialogs.add(e, [bot.id]);
                 },
-                installs,
               }),
             )
           : null,
@@ -7913,55 +7890,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           // The team has one already: another one of a kind has keys of its own (a second GitHub account).
           h(Btn, { size: 'sm', kind: added ? 'ghost' : 'default', icon: Icon.plus(12), disabled: busy, onClick: onAdd, 'data-dsh-bots-add-app': entry.id }, added ? t('addAnother') : t('add')),
         ),
-      );
-    }
-
-    /** Open Computer Use, featured: whether the program is on this Mac, and a one-click install. */
-    function OcuCard({ t, lang, entry, ocu, added, busy, installing, onAdd, onInstall, onRecheck }) {
-      return h(
-        'div',
-        { className: 'dshb-card', 'data-dsh-bots-template': entry.id, 'data-dsh-bots-ocu': true, style: { display: 'flex', flexDirection: 'column', gap: 10, background: `linear-gradient(135deg, ${tint(C.label, 12)}, ${C.layer1} 60%)`, borderColor: tint(C.label, 35), padding: '14px 16px' } },
-        h(
-          'div',
-          { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-          h(AppIcon, { entry, size: 46 }),
-          h(
-            'div',
-            { style: { flex: 1, minWidth: 0 } },
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-              h('span', { style: { fontWeight: 700, fontSize: 14.5 } }, pick(entry.name, lang)),
-              h(Badge, { color: C.label }, Icon.star(10), t('featured')),
-              ocu ? h(Badge, { color: ocu.installed ? C.ok : C.warn, title: ocu.path }, ocu.installed ? t('ocuInstalled') : t('ocuMissing')) : null,
-              h('span', { className: 'dshb-mono', style: { fontSize: 11, color: C.faint } }, runtimeLabel(t, entry)),
-            ),
-            h('div', { style: { fontSize: SMALL, color: C.muted, marginTop: 3, lineHeight: 1.5 } }, `${pick(entry.description, lang)} ${t('ocuBlurb')}`),
-          ),
-          h(ExtLink, { href: entry.homepage }, t('docs')),
-          h(
-            Btn,
-            { size: 'sm', kind: added ? 'ghost' : 'primary', icon: added ? Icon.check(12) : Icon.plus(12), disabled: added || busy, onClick: onAdd, 'data-dsh-bots-add-app': entry.id, style: added ? { color: C.ok, opacity: 1 } : undefined },
-            added ? t('added') : t('add'),
-          ),
-        ),
-        ocu && !ocu.installed
-          ? h(
-              'div',
-              { style: { fontSize: SMALL, color: C.muted, padding: '9px 11px', borderRadius: 9, background: C.base, border: `1px solid ${C.border1}`, display: 'flex', flexDirection: 'column', gap: 4 } },
-              h(
-                'div',
-                { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-                h('div', { style: { fontWeight: 600, color: C.primary, flex: 1 } }, added ? t('ocuAddedNotInstalled') : t('ocuInstallTitle')),
-                h(Btn, { size: 'sm', kind: 'ghost', disabled: installing, onClick: onRecheck, 'data-dsh-bots-ocu-recheck': true }, t('ocuRecheck')),
-                h(Btn, { size: 'sm', kind: 'primary', icon: installing ? h('span', { className: 'dshb-spinner', style: { borderColor: 'rgba(255,255,255,.35)', borderTopColor: '#fff' } }) : Icon.download(12), disabled: installing, onClick: onInstall, 'data-dsh-bots-ocu-install': true }, installing ? t('ocuInstalling') : t('ocuInstallNow')),
-              ),
-              h('div', null, t('ocuInstallWhat'), ' ', h('code', { className: 'dshb-mono' }, ocu.path || '~/.local/share/ocu/ocu')),
-              h('div', null, t('ocuStep3')),
-            )
-          : ocu && ocu.installed && added
-            ? h('div', { style: { fontSize: SMALL, color: C.muted } }, t('ocuReady', { path: ocu.path }))
-            : null,
       );
     }
 
@@ -9155,31 +9083,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 ),
               ),
         ),
-        // Agent programs on this computer that run a bot themselves (lib/cli-agents.mjs).
-        data?.agents?.length
-          ? h(
-              Section,
-              { title: t('agents'), hint: t('agentsHint') },
-              data.agents.map((a) =>
-                h(
-                  'div',
-                  { key: a.id, className: 'dshb-card', 'data-dsh-bots-agent': a.id, style: { display: 'flex', alignItems: 'center', gap: 12, opacity: a.found ? 1 : 0.7 } },
-                  h(
-                    'div',
-                    { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 } },
-                    h('span', { style: { fontWeight: 600 } }, `${a.name} · ${a.product}`),
-                    h('span', { style: { fontSize: TINY, color: C.muted, lineHeight: 1.5 } }, !a.supported ? t('agentUnsupported') : !a.found ? t('agentMissing', { command: a.command }) : a.connected ? t('agentConnected') : t('agentFound')),
-                    a.supported && a.found ? h('span', { style: { fontSize: TINY, color: C.faint, lineHeight: 1.5 } }, t(`agentHint_${a.id}`)) : null,
-                  ),
-                  a.supported && (a.found || a.connected)
-                    ? a.connected
-                      ? h(Btn, { size: 'sm', kind: 'ghost', disabled: busy !== '', onClick: () => act('models/cli/disconnect', { id: a.id }), 'data-dsh-bots-agent-disconnect': a.id }, t('disconnect'))
-                      : h(Btn, { size: 'sm', kind: 'primary', disabled: busy !== '', onClick: () => act('models/cli/connect', { id: a.id }, t('loginReady', { name: a.name })), 'data-dsh-bots-agent-connect': a.id }, t('useLogin'))
-                    : null,
-                ),
-              ),
-            )
-          : null,
       );
     }
 
@@ -10825,19 +10728,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         pathHint: 'A full path on this computer.',
         advanced: 'Advanced',
         fieldsRequired: 'Fill in the fields marked *.',
-        ocuInstalled: 'Installed',
-        ocuMissing: 'Not installed',
-        ocuBlurb: 'Lets the bot see and control your Mac through the kadaliao/open-computer-use MCP server.',
-        ocuInstallTitle: 'Install Open Computer Use',
-        ocuStep3: 'Then grant DeepSeek Harness Accessibility (and Screen Recording, for screenshots) in System Settings → Privacy & Security.',
-        ocuInstallNow: 'Install now',
-        ocuInstalling: 'Installing…',
-        ocuRecheck: 'Check again',
-        ocuInstallDone: 'Open Computer Use {version} installed',
-        ocuInstallFailed: 'Install failed',
-        ocuInstallWhat: 'Adding the app does not install the program, and it is not on this Mac yet. Install downloads the latest release from GitHub to',
-        ocuAddedNotInstalled: 'Added, but the program is not installed yet',
-        ocuReady: 'Installed at {path}. Running bots that use it pick it up now; make sure DeepSeek Harness has Accessibility permission.',
         add: 'Add',
         added: 'Added',
         appAdded: '{name} added.',
@@ -11584,9 +11474,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         effortDefault: 'default',
         msrc_custom: 'your endpoint',
         msrc_login: 'subscription',
-        msrc_agent: 'runs the bot itself',
         sourcesTitle: 'Model sources',
-        sourcesIntro: 'A bot can run on any model Harness has. Add your own endpoint, use a login another agent on this computer already has, or let an agent program on this computer run the bot itself. Each becomes a Harness provider, so it also appears in every conversation’s model picker.',
+        sourcesIntro: 'Use any Harness model, add a custom endpoint or connect your Codex login. Connected providers are available in all Harness conversations.',
         notWritable: 'This Harness does not let plugins change its model settings.',
         endpoints: 'Your endpoints',
         noEndpoints: 'None yet.',
@@ -11619,14 +11508,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         useLogin: 'Use it',
         loginReady: '{name} is ready: pick its models in a bot’s profile',
         disconnect: 'Stop using',
-        agents: 'Agents on this computer',
-        agentsHint: 'Agent programs installed on this Mac that can run a bot themselves.',
-        agentUnsupported: 'This Harness cannot take a model provider from a plugin.',
-        agentMissing: 'Not installed: no “{command}” command was found.',
-        agentFound: 'Installed. Bots is not using it.',
-        agentConnected: 'In use · pick its models in a bot’s profile',
-        'agentHint_claude-code': 'Claude Code itself runs the bot, signed in the way you signed it in: its own agent, with its own tools for files, commands and the web under its own permission rules (auto mode), not Harness’s sandbox and approvals. Bots adds the bot’s instructions and the Bots tools (messages, tasks, memory, handing over files). Usage counts against your Claude plan or API key.',
-        agentHint_antigravity: 'The Antigravity CLI (agy) itself runs the bot, signed in the way you signed it in: its own agent, with its own tools for files, commands and the web under its own permission rules (auto mode), not Harness’s sandbox and approvals. Bots adds the bot’s instructions and the Bots tools (messages, tasks, memory, handing over files). Usage counts against your Google account’s quota.',
       },
       zh: {
         lang: 'zh',
@@ -12030,19 +11911,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         pathHint: '这台电脑上的完整路径。',
         advanced: '高级',
         fieldsRequired: '请填写带 * 的字段。',
-        ocuInstalled: '已安装',
-        ocuMissing: '未安装',
-        ocuBlurb: '通过 kadaliao/open-computer-use MCP 服务器，让 Bot 能看到并操作你的 Mac。',
-        ocuInstallTitle: '安装 Open Computer Use',
-        ocuStep3: '然后在 系统设置 → 隐私与安全性 中给 DeepSeek Harness 授予“辅助功能”（截图还需“屏幕录制”）权限。',
-        ocuInstallNow: '一键安装',
-        ocuInstalling: '安装中…',
-        ocuRecheck: '重新检测',
-        ocuInstallDone: 'Open Computer Use {version} 已安装',
-        ocuInstallFailed: '安装失败',
-        ocuInstallWhat: '「添加」不会安装程序，它还没装到这台 Mac。一键安装会从 GitHub 下载最新版到',
-        ocuAddedNotInstalled: '已添加，但程序还没安装',
-        ocuReady: '已安装在 {path}。用它的 Bot 会立即用上；请确认 DeepSeek Harness 已有“辅助功能”权限。',
         add: '添加',
         added: '已添加',
         appAdded: '已添加 {name}。',
@@ -12788,9 +12656,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         effortDefault: '默认',
         msrc_custom: '自定义端点',
         msrc_login: '订阅',
-        msrc_agent: '由它自己来跑 bot',
         sourcesTitle: '模型来源',
-        sourcesIntro: 'Bot 可以用 Harness 里的任何模型。你可以添加自己的端点，用这台电脑上其他 Agent 已经登录的订阅，或者让本机的 Agent 程序自己来跑 bot。它们都会成为 Harness 的模型提供方，也会出现在每个会话的模型选择里。',
+        sourcesIntro: 'Bot 可以使用 Harness 里的模型，也可以添加自定义端点或连接 Codex 登录。连接后的提供方可在所有 Harness 会话中使用。',
         notWritable: '当前 Harness 不允许插件修改模型设置。',
         endpoints: '自定义端点',
         noEndpoints: '还没有。',
@@ -12823,14 +12690,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         useLogin: '使用',
         loginReady: '{name} 已就绪：在 Bot 资料页里选它的模型',
         disconnect: '停用',
-        agents: '本机的 Agent 程序',
-        agentsHint: '这台 Mac 上装好的、可以自己来跑 bot 的 Agent 程序。',
-        agentUnsupported: '当前 Harness 不支持插件提供模型来源。',
-        agentMissing: '未安装：找不到 {command} 命令。',
-        agentFound: '已安装，Bots 还没有使用它。',
-        agentConnected: '使用中 · 在 Bot 资料页里选它的模型',
-        'agentHint_claude-code': '由 Claude Code 本身来跑 bot，用的是你在它那里的登录：它自己的 Agent，用它自己的工具读写文件、运行命令和联网，按它自己的权限规则（自动模式）执行，不走 Harness 的沙箱和审批。Bots 只追加 bot 的设定，并提供 Bots 的工具（消息、任务、记忆、交付文件）。用量计入你的 Claude 订阅或 API Key。',
-        agentHint_antigravity: '由 Antigravity CLI（agy）本身来跑 bot，用的是你在它那里的登录：它自己的 Agent，用它自己的工具读写文件、运行命令和联网，按它自己的权限规则（自动模式）执行，不走 Harness 的沙箱和审批。Bots 只追加 bot 的设定，并提供 Bots 的工具（消息、任务、记忆、交付文件）。用量计入你的 Google 账号额度。',
       },
     };
 

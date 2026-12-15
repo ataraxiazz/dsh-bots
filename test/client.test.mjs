@@ -203,7 +203,6 @@ const CATALOG = {
   ],
   models: [{ provider: 'p', model: 'm', label: 'P · M' }],
   skills: [{ name: 'pdf', description: 'PDF things' }],
-  ocu: { installed: false, path: '/Users/x/.local/share/ocu/ocu' },
   mcp: true,
   zone: 'Asia/Singapore',
   abilities: [
@@ -281,10 +280,6 @@ const SOURCES = {
     { id: 'codex', name: 'Codex CLI', product: 'ChatGPT', found: true, account: 'k@example.com', plan: 'pro', supported: true, route: 'openai-codex', connected: false, sync: false },
   ],
   // Agent programs that run a bot themselves: one installed, one not.
-  agents: [
-    { id: 'claude-code', name: 'Claude Code', product: 'Claude', route: 'claude-code', command: 'claude', supported: true, found: true, connected: false },
-    { id: 'antigravity', name: 'Antigravity CLI', product: 'Antigravity', route: 'antigravity', command: 'agy', supported: true, found: false, connected: false },
-  ],
 };
 const SETTINGS = { topics: { idleHours: 6, maxContextK: 128 }, memory: { auto: true, model: null, dream: true, dreamTime: '03:00' }, prices: {}, codex: { sync: false } };
 const PRICES = { overrides: {}, list: { name: 'LiteLLM', count: 1800, fetchedAt: Date.now() }, models: [{ model: 'm', provider: 'p', price: { input: 1, output: 2, currency: 'USD', source: 'catalog' } }, { model: 'mystery-1', provider: 'q', price: null }] };
@@ -1107,10 +1102,9 @@ test('0.23: the Apps view lists the team\'s apps once, with who uses each, above
   assert.match(text, /Tavily Search needs: API key/);
   assert.match(text, /Used by Bob/);
   assert.deepEqual(findAll(v.tree, (n) => n.props['data-dsh-bots-app-used'] !== undefined).map((n) => n.props['data-dsh-bots-app-used']), [1, 1]);
-  // The library: Open Computer Use first, then the featured apps and the categories.
+  // Open Computer Use remains a regular MCP app.
   assert.match(text, /Open Computer Use/);
-  assert.match(text, /Not installed/);
-  assert.match(text, /Install now/);
+  assert.doesNotMatch(text, /Install now/);
   assert.match(text, /App gallery/);
   assert.match(text, /Featured/);
   assert.match(text, /China/); // the region badge on Amap
@@ -2382,16 +2376,8 @@ test('chat: a topic divider and a new-topic button; the profile groups models an
     assert.match(text, /Local/);
     assert.match(text, /Codex CLI · ChatGPT/);
     assert.match(text, /k@example\.com · pro/);
-    // Claude Code is one card, among the agents: its login is not also listed as one that is not lent.
     assert.equal(findAll(p.tree, (n) => n.props['data-dsh-bots-login'] === 'claude-code').length, 0);
-    assert.equal(findAll(p.tree, (n) => n.props['data-dsh-bots-agent'] === 'claude-code').length, 1);
-    // Agent programs on this computer: the installed one can be turned on, the other says what is missing.
-    assert.match(text, /Agents on this computer/);
-    assert.match(text, /Claude Code itself runs the bot/);
-    assert.match(text, /Not installed: no “agy” command was found/);
-    assert.equal(findAll(p.tree, (n) => n.props['data-dsh-bots-agent-connect'] === 'antigravity').length, 0);
-    findAll(p.tree, (n) => n.props['data-dsh-bots-agent-connect'] === 'claude-code')[0].props.onClick();
-    assert.deepEqual(p.posts.find((x) => x.path.endsWith('/models/cli/connect')).body, { id: 'claude-code' });
+    assert.doesNotMatch(text, /Agents on this computer/);
     findAll(p.tree, (n) => n.props['data-dsh-bots-login-connect'] === 'codex')[0].props.onClick();
     findAll(p.tree, (n) => n.props['data-dsh-bots-add-endpoint'])[0].props.onClick();
     await p.rerender();

@@ -64,8 +64,6 @@ import { createImages, IMAGE_TYPES, idList, imageId, imageNoteText, imageView, M
 import { fileNoteText, fileRefs, MAX_MESSAGE_FILES, pickerFiles, resolveFile, resolveFiles } from './lib/files.mjs';
 import { attachmentHeader, deliveredKey, deliveredOf, deliveredRefs, deliveredView, pickDelivered } from './lib/delivered.mjs';
 import { chatMessageRef, createDiscussions, forkPoint, messageRef, seqByTime } from './lib/discussions.mjs';
-import { CLI_AGENTS, cliAgent, createCliAdapter, createCliSessions } from './lib/cli-agents.mjs';
-import { createToolBridge } from './lib/cli-bridge.mjs';
 import { API_KINDS, CODEX_ROUTE, PI_SCOPE, ROUTE_PREFIX, codexAuthFile, createCodexSync, detectLogins, discoverModels, endpointView, keyRefFor, profileFor, readCodexAuth, codexCredential } from './lib/models.mjs';
 
 /**
@@ -169,49 +167,6 @@ export function templates() {
  */
 export function mcpConfigOf(app, bot) {
   return mcpConfigFor(app, templates(), { bot: bot?.handle ?? 'bot' });
-}
-
-const OCU_REPO = 'kadaliao/open-computer-use';
-
-/**
- * Install the latest open-computer-use release: download its macOS tarball,
- * unpack it and run its own install.sh (→ ~/.local/share/ocu, ~/.local/bin/ocu).
- * @returns {{version: string, path: string, log: string}}
- */
-export async function installOcu({ signal, fetchImpl = fetch } = {}) {
-  if (process.platform !== 'darwin') throw new Error('Open Computer Use runs on macOS only');
-  const { mkdtempSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { execFile } = await import('node:child_process');
-  const run = (cmd, args, opts = {}) =>
-    new Promise((resolve, reject) =>
-      execFile(cmd, args, { timeout: 120_000, maxBuffer: 4 * 1024 * 1024, ...opts }, (error, stdout, stderr) =>
-        error ? reject(new Error(`${cmd} failed: ${String(stderr || error.message).trim().slice(0, 400)}`)) : resolve(String(stdout)),
-      ),
-    );
-  const res = await fetchImpl(`https://api.github.com/repos/${OCU_REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-bots' }, signal });
-  if (!res.ok) throw new Error(`GitHub answered ${res.status} for the latest release`);
-  const release = await res.json();
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-  const asset = (release.assets ?? []).find((a) => /macos/i.test(a.name) && a.name.includes(arch) && a.name.endsWith('.tar.gz'));
-  if (!asset) throw new Error(`release ${release.tag_name} has no macOS ${arch} build`);
-  const bin = await fetchImpl(asset.browser_download_url, { signal, redirect: 'follow' });
-  if (!bin.ok) throw new Error(`download failed (${bin.status})`);
-  const work = mkdtempSync(join(tmpdir(), 'dsh-bots-ocu-'));
-  try {
-    const tgz = join(work, asset.name);
-    writeFileSync(tgz, Buffer.from(await bin.arrayBuffer()));
-    await run('tar', ['xzf', tgz, '-C', work]);
-    const dirName = asset.name.replace(/\.tar\.gz$/, '');
-    const script = join(work, dirName, 'install.sh');
-    if (!existsSync(script)) throw new Error('the release has no install.sh');
-    const log = await run('/bin/sh', [script], { cwd: join(work, dirName) });
-    const path = ocuPath();
-    if (!path) throw new Error('install.sh finished but ~/.local/share/ocu/ocu is missing');
-    return { version: release.tag_name, path, log };
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
 }
 
 /** What the page and tool cards show of a bot. */
@@ -1382,6 +1337,13 @@ export function apply(ctx, config, deps = {}) {
    * @returns {{message: object, mode: string, skipped: boolean, dropped?: true, held?: true}}
    */
   async function sendTo(agent, { content: blocks, source, mode = 'followup', key }) {
+    // A retired CLI selection must not silently run on the session's default model.
+    if (mode !== 'inject') {
+      const provider = botOfSession(agent.session?.id)?.model?.provider;
+      if (provider === 'claude-code' || provider === 'antigravity') {
+        throw new Error(`Bots no longer runs ${provider}. Select a Harness model in the bot profile.`);
+      }
+    }
     // Providers that take a message as one string join its blocks with nothing in between:
     // a header block ends its line itself, so the text under it starts on a new one.
     const content = blocks.map((b, i) => (i < blocks.length - 1 && b?.type === 'text' && !b.text.endsWith('\n') ? { ...b, text: `${b.text}\n` } : b));
@@ -5507,7 +5469,7 @@ export function apply(ctx, config, deps = {}) {
               label: `${p.name ?? p.id} · ${m.name ?? m.id}`,
               group: p.name ?? p.id,
               name: m.name ?? m.id,
-              ...(p.id.startsWith(ROUTE_PREFIX) ? { source: 'custom' } : logins.has(p.id) ? { source: 'login' } : cliAgent(p.id) && settings.get().cli[cliAgent(p.id).id] ? { source: 'agent' } : {}),
+              ...(p.id.startsWith(ROUTE_PREFIX) ? { source: 'custom' } : logins.has(p.id) ? { source: 'login' } : {}),
               ...(efforts.length ? { efforts, ...(infos[i].reasoning.defaultEffort ? { defaultEffort: String(infos[i].reasoning.defaultEffort) } : {}) } : {}),
               ...(infos[i]?.context?.contextWindow ? { context: infos[i].context.contextWindow } : {}),
             });
@@ -5527,7 +5489,6 @@ export function apply(ctx, config, deps = {}) {
       defaultModel = null;
     }
     const skills = await dshSkills();
-    const ocu = ocuPath();
     return {
       templates: templates(),
       categories: CATEGORIES,
@@ -5537,7 +5498,6 @@ export function apply(ctx, config, deps = {}) {
       models,
       defaultModel,
       skills: skills.map((s) => ({ name: s.name, description: String(s.description ?? '').slice(0, 300) })),
-      ocu: { installed: ocu !== '', path: ocu || OCU_PATHS[0] },
       mcp: Boolean(mcpClient),
       // Off for a router dispatcher unless its bot lists them in `tools.routerAllow`.
       routerDeny: [...ROUTER_DENY],
@@ -5606,7 +5566,7 @@ export function apply(ctx, config, deps = {}) {
     }
     const grants = await loginRoutes();
     const logins = detectLogins(home).map((l) => (l.id === 'codex' ? { ...l, connected: Boolean(providers[CODEX_ROUTE]) && grants.has(CODEX_ROUTE), sync: settings.get().codex.sync } : l));
-    return { custom, logins, agents: cliAgents(), apis: API_KINDS, writable: Boolean(service(ctx, 'settings')?.mutate && c) };
+    return { custom, logins, apis: API_KINDS, writable: Boolean(service(ctx, 'settings')?.mutate && c) };
   }
   async function saveEndpoint(body) {
     const prevRoute = typeof body.route === 'string' && body.route.startsWith(ROUTE_PREFIX) ? body.route : '';
@@ -5690,100 +5650,6 @@ export function apply(ctx, config, deps = {}) {
     }
     return { ok: true };
   }
-  // --- agent CLIs that run a bot (lib/cli-agents.mjs) ---------------------------------------------
-  // Claude Code and the Antigravity CLI, started as the programs the person installed: each is a
-  // Harness provider route while it is turned on here, so a bot picks it like any other model.
-  const sessionFolder = (sessionId) => {
-    // Where Harness put the conversation; a session it no longer holds falls back to its bot's folder.
-    const cwd = agents()?.get?.(sessionId)?.session?.header?.cwd;
-    if (typeof cwd === 'string' && cwd && isDirectory(cwd)) return cwd;
-    const t = ticketOf(sessionId);
-    return t ? ticketFolder(t) : botFolder(botOfSession(sessionId));
-  };
-  const cliBridge = createToolBridge({ log: (line) => ctx.logger?.warn?.(`bots: ${line}`) });
-  const cli = (deps.cli?.LlmAdapter ?? llmModule?.LlmAdapter)
-    ? createCliAdapter({
-        LlmAdapter: llmModule?.LlmAdapter,
-        LlmError: llmModule?.LlmError,
-        bridge: cliBridge,
-        sessions: createCliSessions(join(dir, 'cli-sessions.json'), { now: nowMs }),
-        folderOf: sessionFolder,
-        // Pictures of a conversation: their bytes go to the CLI with the message; an older one is named by its saved file.
-        readImage: async (ref) => attachmentStore()?.readImage?.(ref),
-        imagePath: (ref) => attachmentStore()?.imageHostPath?.(ref),
-        scratch: join(dir, 'cli-scratch'),
-        home,
-        env: deps.env ?? process.env,
-        log: (line) => ctx.logger?.debug?.(`bots: ${line}`),
-        ...(deps.cli ?? {}),
-      })
-    : null;
-  let cliRoutes;
-  /** Make the routes Harness has match the CLIs turned on in the settings. */
-  function syncCliRoutes() {
-    const llm = cli ? service(ctx, 'llm') : undefined;
-    if (!llm?.registerAdapter) return false;
-    const on = settings.get().cli;
-    const want = CLI_AGENTS.filter((a) => on[a.id]).map((a) => a.route);
-    if (cliRoutes) cliRoutes.replace(want);
-    else if (want.length > 0) cliRoutes = llm.registerAdapter(want, cli.adapter);
-    return true;
-  }
-  const cliRouteLive = (route) => (service(ctx, 'llm')?.listProviders?.() ?? []).some((p) => p.id === route);
-  function cliAgents() {
-    const on = settings.get().cli;
-    return CLI_AGENTS.map((a) => ({ id: a.id, name: a.name, product: a.product, route: a.route, command: a.bin, supported: Boolean(cli), found: Boolean(cli?.found(a)), connected: Boolean(on[a.id]) && cliRouteLive(a.route) }));
-  }
-  async function connectCli(id) {
-    const agent = cliAgent(id);
-    if (!agent) throw new Error('unknown agent');
-    if (!cli || !service(ctx, 'llm')?.registerAdapter) throw new Error('this Harness cannot take a model provider from a plugin');
-    if (!cli.found(agent)) throw new Error(`${agent.name} is not installed on this computer: no "${agent.bin}" command was found`);
-    if (!settings.get().cli[agent.id] && cliRouteLive(agent.route)) throw new Error(`a provider "${agent.route}" exists already`);
-    settings.save({ cli: { [agent.id]: true } });
-    try {
-      syncCliRoutes();
-    } catch (error) {
-      settings.save({ cli: { [agent.id]: false } });
-      throw error;
-    }
-    // Its model list, asked for now so the picker has it.
-    await cli.listModels(agent.route).catch(() => []);
-    return { ok: true, route: agent.route };
-  }
-  function disconnectCli(id) {
-    const agent = cliAgent(id);
-    if (!agent) throw new Error('unknown agent');
-    if (!settings.get().cli[agent.id]) return { ok: true };
-    settings.save({ cli: { [agent.id]: false } });
-    syncCliRoutes();
-    // Bots on it go back to the Harness default.
-    for (const b of store.list()) if (b.model?.provider === agent.route) store.save({ id: b.id, model: null });
-    return { ok: true };
-  }
-  const startCliRoutes = () => {
-    try {
-      syncCliRoutes();
-    } catch (error) {
-      ctx.logger?.warn?.(`bots: agent CLIs: ${error?.message ?? error}`);
-    }
-    return () => {
-      cliRoutes?.();
-      cliRoutes = undefined;
-    };
-  };
-  if (cli) {
-    if (typeof ctx.inject === 'function') ctx.inject(['llm'], (scope) => void scope.effect(startCliRoutes));
-    else ctx.effect(startCliRoutes, 'bots: agent CLI routes');
-    ctx.effect(
-      () => () => {
-        cli.close();
-        cliBridge.close();
-      },
-      'bots: agent CLIs',
-    );
-  }
-
   ctx.on('credentials/record-updated', (key) => {
     if (String(key) !== CODEX_KEY || !settings.get().codex.sync) return;
     const t = setTimeout(() => void codexSync.syncOnce().catch((error) => ctx.logger?.warn?.(`bots: codex login sync: ${error?.message ?? error}`)), 500);
@@ -6052,7 +5918,6 @@ export function apply(ctx, config, deps = {}) {
     return out;
   }
 
-  let ocuInstalling = false;
   // --- skills from elsewhere -------------------------------------------------------
   const skillDir = join(dir, 'skills');
   /** Import one skill (local folder, GitHub folder or URL) as a bot skill object, files kept under the cache. */
@@ -6762,27 +6627,6 @@ export function apply(ctx, config, deps = {}) {
         return { ok: true, bot: publicBot(clearPicture(bot)) };
       },
     },
-    'ocu/install': {
-      post: async () => {
-        if (ocuInstalling) return { ok: false, reason: 'an install is already running' };
-        ocuInstalling = true;
-        try {
-          const result = await installOcu({ signal: AbortSignal.timeout(300_000) });
-          // Bots already running with the app retry it now instead of at their next start.
-          const live = agents();
-          for (const bot of store.list()) {
-            if (!bot.sessionId || !appsOf(bot).some((a) => a.template === 'open-computer-use')) continue;
-            const agent = live?.get?.(bot.sessionId);
-            if (!agent) continue;
-            uninstall(bot.sessionId);
-            reconcile(agent);
-          }
-          return { ok: true, version: result.version, path: result.path, ocu: { installed: true, path: result.path } };
-        } finally {
-          ocuInstalling = false;
-        }
-      },
-    },
     'schedules/save': {
       post: async (body) => {
         const bot = store.get(String(body.botId ?? ''));
@@ -6817,7 +6661,6 @@ export function apply(ctx, config, deps = {}) {
       post: (body) => {
         const patch = body.patch && typeof body.patch === 'object' ? { ...body.patch } : {};
         delete patch.codex;
-        delete patch.cli;
         delete patch.prices;
         // Teams change through their own routes (Bots 0.17).
         delete patch.teams;
@@ -6877,8 +6720,6 @@ export function apply(ctx, config, deps = {}) {
     'models/custom/delete': { post: (body) => deleteEndpoint(String(body.route ?? '')) },
     'models/login/connect': { post: (body) => connectLogin(String(body.id ?? '')) },
     'models/login/disconnect': { post: (body) => disconnectLogin(String(body.id ?? '')) },
-    'models/cli/connect': { post: (body) => connectCli(String(body.id ?? '')) },
-    'models/cli/disconnect': { post: (body) => disconnectCli(String(body.id ?? '')) },
     // Chat channels: a pairing code, forgetting a paired person, options, reconnecting.
     'channels/code': { post: (body) => ({ ok: true, ...channels.newCode(String(body.botId ?? ''), String(body.appId ?? '')) }) },
     'channels/unpair': {

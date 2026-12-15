@@ -116,7 +116,6 @@ Catalog = {
   tools: { name, description }[],                               // every tool a conversation has before Bots limits it
   models: ModelRow[], defaultModel: { provider, model } | null, // see Models
   skills: { name, description }[],                              // installed Harness skills
-  ocu: { installed: boolean, path },                            // Open Computer Use
   mcp: boolean,                                                 // Harness has an MCP client
   routerDeny: string[],                                         // what router mode denies the dispatcher's home
   teamDeny: string[],                                           // denied to the dispatcher while the team has more than one bot
@@ -367,7 +366,6 @@ before is kept as `bots.json.bak-0.22`, and each bot's `apps` as it was moved st
 | POST | `apps/save` | `{ app: Partial<App> & ({ id } \| { template }), bots?: string[] }` | `{ ok, app: TeamApp }`. No `id` adds an app (a taken server name gets a number); a masked value keeps the stored one. `bots`, when given, are all the bots to connect it to: the others are disconnected (a chat app: at most one) |
 | POST | `apps/delete` | `{ id }` | `{ ok }`; every bot connected to it is disconnected first |
 | POST | `apps/connect` | `{ botId, appId, on?: false }` | `{ ok, bot }`; `on: false` disconnects. Refused with `code: 'taken'` (and the `botId` that has it) for a chat app connected to another bot, `code: 'full'` past 20 connections |
-| POST | `ocu/install` | `{}` | installs Open Computer Use (at most 5 minutes; `an install is already running` while one runs); bots already using the app start it again. `catalog.ocu` says whether it is installed and where |
 
 ## Models
 
@@ -379,19 +377,16 @@ Endpoint = { route /* 'bots-<slug>' */, name, api: 'openai-completions' | 'opena
              baseURL, models: { id, name?, contextWindow? }[], keyConfigured: boolean }
 Login = { id: 'codex' | 'gemini-cli' | 'copilot', name, product, found, supported, account?, plan?,
           connected?, sync?, reason?: 'harness' | 'signin' }
-Agent = { id: 'claude-code' | 'antigravity', name, product, route, command, supported, found, connected }
 ```
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `models/sources` | – | `{ custom: Endpoint[], logins: Login[], agents: Agent[], apis: string[], writable }` |
+| GET | `models/sources` | – | `{ custom: Endpoint[], logins: Login[], apis: string[], writable }` |
 | POST | `models/custom/test` | `{ api, baseURL, key?, route? }` (no key + route = the stored key) | `{ ok, models: { id, name? }[] }` |
 | POST | `models/custom/save` | `{ route?, name, api, baseURL, key?, models: (string \| { id, contextWindow? })[] }` | `{ ok, route }` |
 | POST | `models/custom/delete` | `{ route }` | `{ ok }`; bots on it go back to `model: null` |
 | POST | `models/login/connect` | `{ id: 'codex' }` | `{ ok, route: 'openai-codex' }` |
 | POST | `models/login/disconnect` | `{ id: 'codex' }` | `{ ok }` |
-| POST | `models/cli/connect` | `{ id: 'claude-code' \| 'antigravity' }` | `{ ok, route }`; refused when the program is not installed |
-| POST | `models/cli/disconnect` | `{ id }` | `{ ok }`; bots on it go back to `model: null` |
 
 An endpoint is a route in the settings of Harness's `llm-pi-ai` adapter (`providers.<route>`, `apiKeyEnv:
 BOTS_<SLUG>_API_KEY`), its key set through the credential store. The Codex login is the grant record
@@ -399,23 +394,6 @@ BOTS_<SLUG>_API_KEY`), its key set through the credential store. The Codex login
 route; while in use it is compared with `~/.codex/auth.json` every 5 minutes and on every
 `credentials/record-updated`, and the side holding the older refresh token takes the other's tokens.
 
-An agent program turned on with `models/cli/connect` (`settings.cli[id]`) is a route of a provider adapter the
-plugin registers itself (`ctx.llm.registerAdapter`, `lib/cli-agents.mjs`); nothing is written to Harness's model
-settings or credential store. A request on that route starts the program in the conversation's folder
-(`claude -p --input-format stream-json --output-format stream-json`, `agy acp`) with the request's system prompt
-appended to the program's own, and the request's tools, minus the ones the program does itself (the `files`,
-`code`, `web` and `delegate` ability groups), as the MCP server `harness` on 127.0.0.1 (`lib/cli-bridge.mjs`). When
-the program calls one of those, the step ends with that `tool-call` and the MCP call stays open; the next request
-of the session carries the tool's result, which answers the call, and the same process goes on. The program is let
-go 30 minutes after a step nobody followed up. `cli-sessions.json` keeps, per Harness session,
-`{ route, cli, cwd, n, h }`: the program's own session id and the length and fingerprint (message ids) of the log it
-has seen. A request whose log starts with that prefix resumes the session and is told only what is new; any other
-(compacted, forked, another folder) starts a new session and is told the log as text. A request with a `purpose`,
-without tools or with a message that has no id runs once with no tools and no saved session.
-The routes take images: an image block of a message that is new to the program is read from the attachment store
-(`readImage`) and sent as bytes with the prompt (Claude Code: a base64 image block; ACP: an `image` prompt block), one
-in a tool result as MCP image content. An image in a retold log, one Harness offloaded, the ninth of a message or
-one over 4.5 MB is text naming its file (`imageHostPath`).
 
 Every model call the plugin makes outside a conversation (`complete()`: a task's memory summary, the nightly
 consolidation) names a session: a task's summary its task's session, consolidation `bots-dream-<botId>`,

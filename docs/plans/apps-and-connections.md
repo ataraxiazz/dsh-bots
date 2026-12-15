@@ -75,7 +75,7 @@ Bot 上去掉 `apps`，换成 `connections: [{ app: "app-…" }]`。只有连和
 
 - 上面是已添加的应用：图标、名字、状态（可以用 / 缺 Key）、连在哪些 Bot 上（头像串）。点开是编辑表单：字段（Key 打码）、"连到哪些 Bot"的勾选、删除。
 - 下面是应用库：现在 Bot「应用」分页里的分类、搜索、卡片，原样搬过来。加号添加。
-- "从其他 Agent 导入"、"自定义 MCP"、Open Computer Use 的安装按钮都搬到这里。
+- "从其他 Agent 导入"、"自定义 MCP"都搬到这里。
 - 从这里新加的应用，默认一个 Bot 都不连，表单里自己勾。
 
 **Bot 的「应用」分页改名「连接」**。
@@ -119,7 +119,7 @@ Bot 上去掉 `apps`，换成 `connections: [{ app: "app-…" }]`。只有连和
 | `lib/apps.mjs` | `mcpConfigFor` 吃应用 + Bot；应用库本身不变 |
 | `lib/channels.mjs` | 从连接找聊天入口；一份只连一个 Bot |
 | `lib/teams.mjs`、`lib/team-migration.mjs` | 模板应用的状态；老迁移改成不连 |
-| `index.js` | `install`、`signatureOf`、`channelSecrets`、`channelNames`、`bot_list`、`state` 里的问题列表、雇用、删 Bot、`ocu/install`；新接口 `apps`（列表、保存、删除、连接、断开），`apps/import` 改成加到应用页；`save` 不再收 `apps` |
+| `index.js` | `install`、`signatureOf`、`channelSecrets`、`channelNames`、`bot_list`、`state` 里的问题列表、雇用、删 Bot；新接口 `apps`（列表、保存、删除、连接、断开），`apps/import` 改成加到应用页；`save` 不再收 `apps` |
 | `client.js` | 侧栏「应用」页；`AppsTab` 改成连接分页；"去填写"跳转；中英文案 |
 | `locale/*.json`、`package.json` | 描述里的"应用"改成"连接的应用" |
 | `README.md`、`README.en.md` | 「充分利用 Harness 已有的能力」里的应用一节、聊天入口各节（"Bot → 应用 → Telegram"改成先在应用页加、再连给调度员）、「存储与外发」加 `apps.json` |
