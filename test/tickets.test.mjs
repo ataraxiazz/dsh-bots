@@ -23,6 +23,16 @@ const onDisk = (dir) => JSON.parse(readFileSync(join(dir, 'tickets.json'), 'utf8
 const base = { id: 'tabcd1234', botId: 'bot-a', reports: [], createdAt: 1, updatedAt: 1 };
 const rep = (status, at) => ({ at, status, text: status });
 
+test('task directories survive a restart without changing ordinary tickets', () => {
+  const { dir, tickets } = fresh();
+  const input = { text: 'Review', botId: 'bot-a' };
+  const ordinary = tickets.create(input);
+  const scoped = tickets.create({ ...input, taskDir: dir });
+  const restored = createTickets(dir);
+  assert.equal(restored.get(ordinary.id).taskDir, undefined);
+  assert.equal(restored.get(scoped.id).taskDir, dir);
+});
+
 // --- ids and titles ------------------------------------------------------------------------------
 
 test('ticket ids are t + 8 lowercase letters and digits; Sessions map both ways', () => {

@@ -788,6 +788,9 @@ and the team takes it:
   Set `bots.config.workdirs` by handle (for example, `workdirs: { forge: /projects/forge }`) to use that folder
   for Forge's new home conversations and tasks received without a project. If the handle has no entry or the path
   is not an existing directory, they use the shared **Bots** workspace (`workdir`, default `~/.dsh/bots/workspace`).
+  Set `taskDir` on `bot_send_message` to the absolute path of an existing subfolder of the workspace or selected project.
+  New tasks and their subtasks start there. For direct Workers in the same turn, pass the same path as `subagent.cwd`.
+  If the default directory differs from the registered folder, Bots asks the caller to retry with an explicit `cwd`.
   Project tasks use the project's folder, or the shared workspace if the project has no folder set. Harness archives
   a task's conversation once the task has been over for the hours set in Settings. Each thread is a conversation too, forked with Harness's session fork
   from the bot's conversation at the message replied to and titled "<bot> · <the start of that message>"; it is

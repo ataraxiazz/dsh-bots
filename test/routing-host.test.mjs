@@ -2276,6 +2276,46 @@ function boardBoot(config) {
 }
 const promptOf = (agent) => [...agent.sections.values()].map((s) => s.text?.()).join('\n');
 
+test('workdirs: a delegated output folder follows nested tickets and direct Workers stay turn-scoped', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'bots-output-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, '空白文档测试 二');
+  mkdirSync(dir);
+  const taskDir = realpathSync(dir);
+  const { api, call, made, dispose, atlas, h, folder } = boardBoot({ workdir: root });
+  t.after(dispose);
+  const sid = await api.userSend(atlas, 'Prepare the documents');
+  const agent = h.agentsById.get(sid);
+  const worker = (args) => h.listeners['tools/pre-execute'][0]({ name: 'subagent', agent, arguments: args }, () => 'allowed');
+  assert.equal(await worker({}), 'allowed');
+  for (const bad of [root, folder, '../other', join(root, 'missing')]) {
+    await assert.rejects(call('bot_send_message', { to: '@forge', text: 'Check', taskDir: bad }, sid), /taskDir/);
+  }
+  const first = await call('bot_send_message', { to: '@forge', text: 'Create a document', taskDir }, sid);
+  const parent = api.tickets.get(first.ticket.id);
+  assert.equal(parent.taskDir, taskDir);
+  assert.equal((await worker({})).kind, 'deny');
+  assert.equal(await worker({ cwd: taskDir }), 'allowed');
+  const second = await call('bot_send_message', { to: '@scout', text: 'Make another' }, parent.sessionId);
+  const child = api.tickets.get(second.ticket.id);
+  for (const task of [parent, child]) {
+    assert.equal(task.taskDir, taskDir);
+    assert.equal(made.find((m) => m.sessionId === task.sessionId).cwd, taskDir);
+    const childAgent = h.agentsById.get(task.sessionId);
+    assert.ok(promptOf(childAgent).includes(JSON.stringify(taskDir)));
+    h.services.workingDirectory = { get: () => taskDir };
+    const spawn = () => h.listeners['tools/pre-execute'][0]({ name: 'subagent', agent: childAgent, arguments: {} }, () => 'allowed');
+    assert.equal(await spawn(), 'allowed');
+    h.services.workingDirectory = { get: () => root };
+    assert.equal((await spawn()).kind, 'deny');
+  }
+  h.emit('session/event', agent.session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.equal(await worker({}), 'allowed');
+  const next = await call('bot_send_message', { to: '@scout', text: 'Unrelated request' }, sid);
+  assert.equal(api.tickets.get(next.ticket.id).taskDir, undefined);
+  assert.equal(await worker({}), 'allowed');
+});
+
 test('workdirs: a team lead opens a projectless task in the member’s own workspace', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bots-workdirs-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

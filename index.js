@@ -30,9 +30,9 @@
  * @module @kadaliao/dsh-bots
  */
 
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -623,8 +623,35 @@ export function apply(ctx, config, deps = {}) {
     const folder = typeof configured === 'string' ? configured.trim() : '';
     return folder && isDirectory(folder) ? folder : workdir;
   }
-  /** The folder a task works in (as `ticketPlace` puts it): its project's, else its bot's. */
+  // A home can handle unrelated requests. Keep hints for direct Workers only
+  // until the turn ends. Tickets themselves retain their directory across turns.
+  const delegatedDirs = new Map();
+  function checkedTaskDir(root, dir) {
+    if (typeof dir !== 'string' || !isAbsolute(dir) || !isDirectory(dir) || !isDirectory(root))
+      throw new Error('taskDir must be an existing absolute directory inside the workspace');
+    const folder = realpathSync(dir);
+    const rel = relative(realpathSync(root), folder);
+    if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel))
+      throw new Error('taskDir must be a subdirectory of the workspace');
+    return folder;
+  }
+
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    if (exec.name !== 'subagent' || exec.arguments?.cwd != null) return next();
+    const session = exec.agent?.session;
+    if (!session?.id) return next();
+    const dirs = delegatedDirs.get(session.id);
+    const bound = ticketOf(session.id)?.taskDir;
+    if (!bound && !dirs?.size) return next();
+    const current = service(ctx, 'workingDirectory')?.get?.(session) ?? session.header?.cwd;
+    const expected = bound || (dirs?.size === 1 ? [...dirs][0] : undefined);
+    if (expected && expected === current && isDirectory(expected)) return next();
+    const hint = expected ? JSON.stringify(expected) : 'the absolute folder of this task';
+    return { kind: 'deny', reason: `Retry subagent with cwd set to ${hint}. Keep it out of the assignment text.` };
+  });
+
   function ticketFolder(t) {
+    if (t.taskDir) return t.taskDir;
     const p = t.projectId ? projects.get(t.projectId) : undefined;
     return p?.dir ? p.dir : botFolder(t.projectId ? undefined : store.get(t.botId));
   }
@@ -652,6 +679,10 @@ export function apply(ctx, config, deps = {}) {
    * target bot's folder. A project whose configured folder is gone fails the start, saying so.
    */
   async function ticketPlace(t, bot) {
+    if (t.taskDir) {
+      if (!isDirectory(t.taskDir) || realpathSync(t.taskDir) !== t.taskDir) throw new Error('task directory missing or changed: ' + t.taskDir);
+      return { cwd: t.taskDir };
+    }
     const p = t.projectId ? projects.get(t.projectId) : undefined;
     if (p?.dir) {
       if (!isDirectory(p.dir)) throw new Error(`the folder of project ${p.key}, ${p.dir}, is gone; set another one on the board`);
@@ -3055,7 +3086,7 @@ export function apply(ctx, config, deps = {}) {
    * once the ticket exists and before it starts (the dispatcher counts it toward a need there, which
    * may file it under a project).
    */
-  async function openTicket(sender, target, text, senderSessionId, { title, thread: chosen, relay = false, projectId = '', onCreate = null, images: refs = [], files = [] } = {}) {
+  async function openTicket(sender, target, text, senderSessionId, { title, thread: chosen, relay = false, projectId = '', taskDir, onCreate = null, images: refs = [], files = [] } = {}) {
     const body = String(text ?? '').trim();
     if (body === '') throw new Error('text must not be empty');
     // The dispatcher only hands out (Bots 0.10; 0.9 let it hand work to itself): the work goes to a teammate.
@@ -3070,6 +3101,14 @@ export function apply(ctx, config, deps = {}) {
     if (isRouter(target)) throw new Error(`@${target.handle} is the dispatcher and takes no tasks; message it without a task, or give the work to the teammate who does it`);
     if (!service(ctx, 'sessionController')) throw new Error('tasks need the Web profile (no session controller here)');
     const parent = ticketOf(senderSessionId);
+    const project = parent?.projectId || projectId;
+    let folder = parent?.taskDir;
+    if (!folder && taskDir) {
+      const root = project ? projects.get(project)?.dir || workdir : botFolder(sender);
+      folder = checkedTaskDir(root, taskDir);
+    }
+    if (parent?.taskDir && taskDir && (!isAbsolute(taskDir) || !isDirectory(taskDir) || realpathSync(taskDir) !== folder))
+      throw new Error('a subtask must keep its parent task directory');
     const { origin, thread } = originOfTurn(senderSessionId, chosen);
     if (!admitPair(sender.id, target.id)) throw pairRefusal(sender, target);
     const t = tickets.create({
@@ -3080,10 +3119,16 @@ export function apply(ctx, config, deps = {}) {
       origin,
       threads: thread ? [thread] : [],
       relay,
-      projectId: parent?.projectId || projectId,
+      projectId: project,
+      taskDir: folder,
       images: refs.map((r) => r.attachmentId),
       files,
     });
+    if (folder && !parent?.taskDir) {
+      const dirs = delegatedDirs.get(senderSessionId) ?? new Set();
+      dirs.add(folder);
+      delegatedDirs.set(senderSessionId, dirs);
+    }
     store.log({ from: sender.id, to: target.id, text: body, kind: 'dm', ticket: t.id, ...topicFieldsOf(t), ...imageIdsOf(refs), ...filesOf(files) });
     if (onCreate) {
       try {
@@ -3877,6 +3922,7 @@ export function apply(ctx, config, deps = {}) {
   /** sessionId → the seq of its latest event: where a tool's chat message was said, as an anchor. */
   const lastSeq = new Map();
   ctx.on('session/event', (session, event) => {
+    if (event?.type === 'turn/end' || event?.type === 'turn/start') delegatedDirs.delete(session?.id);
     if (Number.isSafeInteger(event?.seq) && session?.id) lastSeq.set(session.id, event.seq);
     // A thread's Session starts with its source's events; should Harness ever report them, they were logged already.
     const forkedFrom = session?.id ? discussions.bySession(session.id)?.source : undefined;
@@ -4857,6 +4903,7 @@ export function apply(ctx, config, deps = {}) {
       parameters: {
         to: { type: 'string', description: '@handle (or id / name) of the bot. Leave it out to report on your own task.' },
         text: { type: 'string', required: true, description: 'The whole message or report.' },
+        taskDir: { type: 'string', description: 'Existing absolute output subfolder in your workspace or selected project for a new task. Subtasks inherit it. Use the same cwd for direct subagents.' },
         ticket: { type: 'string', description: 'Id of an open task to add this message to.' },
         status: { type: 'string', enum: REPORT_STATUSES, description: 'Required when reporting from a task conversation: progress (an update worth keeping), done (with the result), blocked, question.' },
         title: { type: 'string', description: 'A short title for a new task; taken from the first line of text when left out.' },
@@ -5009,7 +5056,7 @@ export function apply(ctx, config, deps = {}) {
             const pid = need?.projectId ?? projectArg?.id;
             if (pid && made.projectId !== pid) tickets.patch(made.id, { projectId: pid });
           };
-          const t = await openTicket(sender, named, args.text, sessionId, { title: args.title, thread: chosen, relay, projectId: projectArg?.id ?? '', onCreate, images: ownImages, files: ownFiles });
+          const t = await openTicket(sender, named, args.text, sessionId, { title: args.title, thread: chosen, relay, projectId: projectArg?.id ?? '', taskDir: args.taskDir, onCreate, images: ownImages, files: ownFiles });
           if (need) need = needs.get(need.id) ?? need;
           const stage = stageOf(t);
           const who = named.id === sender.id ? 'yourself' : `@${named.handle}`;

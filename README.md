@@ -591,6 +591,8 @@ Slack 走 Socket Mode：由 Harness 主动连到 Slack，电脑不需要公网�
 - 每个 bot 有一个 Harness 主会话，每个任务另有一个会话（`ticket-<id>`）。在 `bots.config.workdirs` 里按 handle 指定目录
   （例如 `workdirs: { forge: /projects/forge }`）后，Forge 新建的主会话和收到的无项目任务都会使用这个目录。
   未配置该 handle 或路径不是现存目录时，使用共享的 **Bots** 工作区（`workdir`，默认 `~/.dsh/bots/workspace`）。
+  委派时可用 `bot_send_message.taskDir` 指定当前工作区或所选项目内已存在的子目录（绝对路径）。新任务和后续子任务会在该目录中启动。
+  同一轮直接启动 Worker 时，用 `subagent.cwd` 指定相同目录。若已登记目录且默认工作目录不匹配，插件会要求补上 `cwd` 后重试。
   有项目的任务使用项目目录，项目未设置目录时使用共享工作区。任务结束超过设置里的小时数后，它的会话在 Harness 里归档。
   每个讨论串也是一个会话：用 Harness 的会话分叉，从 bot 的会话在被回复的那条消息处分出来，标题是「bot 名 · 那条消息的开头」；
   一天没有动静就归档，再回复时取消归档接着用。
