@@ -2276,6 +2276,53 @@ function boardBoot(config) {
 }
 const promptOf = (agent) => [...agent.sections.values()].map((s) => s.text?.()).join('\n');
 
+test('workdirs: native Worker setup keeps parallel calls isolated and respects native cwd and cancellation', async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bots-worker-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { api, dispose, h } = boardBoot({ workdir: root });
+  t.after(dispose);
+  const sid = await api.userSend(api.store.find('forge'), 'Prepare two documents');
+  const agent = h.agentsById.get(sid);
+  const dirs = ['文档 A', '文档 B'].map((name) => join(root, name));
+  for (const dir of dirs) mkdirSync(dir);
+  const execute = h.listeners['tools/execute'][0];
+  const created = h.listeners['agent/created'][0];
+  const signal = new AbortController().signal;
+  const call = (cwd, parent = agent) => ({ name: 'subagent', agent: parent, arguments: { cwd }, signal });
+  const changed = [];
+  const wd = {
+    get: (session) => session.cwd,
+    async set(child, cwd, control) {
+      assert.equal(control, signal);
+      await new Promise((resolve) => setImmediate(resolve));
+      child.session.cwd = cwd;
+      changed.push(child.id);
+    },
+  };
+  const spawn = async (id, parentSession, cwd = root, source = 'startup') => {
+    const child = h.addAgent(id);
+    child.session.header = { origin: 'subagent', parentSession, cwd: root };
+    child.session.cwd = cwd;
+    child.ctx.get = (name) => name === 'workingDirectory' ? wd : undefined;
+    await created({ agent: child, source, signal });
+    return child.session.cwd;
+  };
+  const results = await Promise.all(dirs.map((dir, i) => execute(call(dir), async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(await spawn('other-' + i, 'another-parent'), root);
+    assert.equal(await spawn('resume-' + i, sid, root, 'resume'), root);
+    return spawn('worker-' + i, sid);
+  })));
+  assert.deepEqual(results, dirs);
+  assert.equal(await execute(call(dirs[0]), () => spawn('native', sid, dirs[0])), dirs[0]);
+  const ordinary = h.addAgent('ordinary');
+  assert.equal(await execute(call(dirs[0], ordinary), () => spawn('unrelated', ordinary.id)), root);
+  assert.equal(await execute(call(undefined), () => spawn('no-cwd', sid)), root);
+  await assert.rejects(execute(call(dirs[1]), async () => { throw new Error('cancelled'); }), /cancelled/);
+  assert.equal(await spawn('later', sid), root);
+  assert.deepEqual(changed.sort(), ['worker-0', 'worker-1']);
+});
+
 test('workdirs: file delegations before the parent writes a document need a destination', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bots-early-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

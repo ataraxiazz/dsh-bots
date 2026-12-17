@@ -31,6 +31,7 @@
  */
 
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -565,8 +566,23 @@ export function apply(ctx, config, deps = {}) {
       return undefined;
     }
   };
+  // Desktop 0.3.0-rc.3 drops cwd between tool dispatch and startActivation.
+  // Keep each approved call isolated, including concurrent siblings of one parent.
+  const workerLaunch = new AsyncLocalStorage();
   ctx.inject?.(['agents'], (scope) => {
-    scope.on('agent/created', ({ agent }) => reconcile(agent));
+    scope.on('agent/created', ({ agent, source, signal }) => {
+      reconcile(agent);
+      const launch = workerLaunch.getStore();
+      const header = agent.session?.header;
+      if (!launch?.active || source !== 'startup' || header?.origin !== 'subagent' || header.parentSession !== launch.parentId) return;
+      launch.active = false;
+      // The native setup has already run. Respect hosts that set cwd themselves.
+      const wd = service(agent.ctx, 'workingDirectory');
+      if (!wd?.get || !wd.set || wd.get(agent.session) === launch.cwd) return;
+      if (!isDirectory(launch.cwd) || realpathSync(launch.cwd) !== launch.cwd)
+        throw new Error('Worker directory missing or changed: ' + launch.cwd);
+      return wd.set(agent, launch.cwd, signal).then(() => undefined);
+    });
     scope.on('agent/disposed', (payload) => {
       const id = payload?.agent?.session?.id ?? payload?.agent?.id;
       if (id && installed.get(id)?.agent === payload?.agent) installed.delete(id);
@@ -626,6 +642,32 @@ export function apply(ctx, config, deps = {}) {
   // A home can handle unrelated requests. Keep hints for direct Workers only
   // until the turn ends. Tickets themselves retain their directory across turns.
   const delegatedDirs = new Map();
+  ctx.on('tools/execute', async (exec, next) => {
+    if (exec.name !== 'subagent') return next();
+    const parentId = exec.agent?.session?.id;
+    const cwd = exec.arguments?.cwd;
+    if (!parentId || typeof cwd !== 'string' || !isAbsolute(cwd)) return next();
+    const bot = botOfSession(parentId);
+    if (!bot) return next();
+    const ticket = ticketOf(parentId);
+    let dir;
+    try {
+      dir = realpathSync(cwd);
+      if (ticket?.taskDir !== dir && !delegatedDirs.get(parentId)?.has(dir)) {
+        // Worker-only requests may have no sibling Bot ticket to register the folder.
+        dir = checkedTaskDir(ticket ? ticketFolder(ticket) : botFolder(bot), cwd);
+      }
+    } catch {
+      // Leave unrelated paths and their validation to the native tool.
+      return next();
+    }
+    const launch = { parentId, cwd: dir, active: true };
+    try {
+      return await workerLaunch.run(launch, () => next());
+    } finally {
+      launch.active = false;
+    }
+  });
   function checkedTaskDir(root, dir) {
     if (typeof dir !== 'string' || !isAbsolute(dir) || !isDirectory(dir) || !isDirectory(root))
       throw new Error('taskDir must be an existing absolute directory inside the workspace');
