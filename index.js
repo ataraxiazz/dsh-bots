@@ -636,16 +636,35 @@ export function apply(ctx, config, deps = {}) {
     return folder;
   }
 
+  // A parent may delegate before writing its own first file. Do not infer the
+  // destination from directory timestamps: another request may be running.
+  function requestsFile(text) {
+    return String(text ?? '').split(/[。！？;；\n]/).some((line) =>
+      !/(?:不要|无需|禁止|不必|不得|do not|don't|no need to)\s*(?:生成|创建|新建|保存|导出|写入|create|generate|write|save|export)/i.test(line) &&
+      /(?:生成|创建|新建|保存|导出|写入|\b(?:create|generate|write|save|export)\b).{0,48}(?:文件(?!夹)|文档|表格|演示文稿|工作簿|\b(?:docx?|xlsx?|pptx?|pdf|csv|file|document|spreadsheet|workbook|presentation)s?\b|\.(?:md|txt|html|json)\b)/i.test(line));
+  }
+  const folderAdvice = 'Create or reuse one output subfolder before delegating. Use its absolute path as taskDir for bot_send_message and cwd for subagent. Keep paths out of the assignment text.';
+
   ctx.on('tools/pre-execute', async (exec, next) => {
-    if (exec.name !== 'subagent' || exec.arguments?.cwd != null) return next();
+    if (exec.name !== 'subagent') return next();
     const session = exec.agent?.session;
     if (!session?.id) return next();
     const dirs = delegatedDirs.get(session.id);
     const bound = ticketOf(session.id)?.taskDir;
-    if (!bound && !dirs?.size) return next();
-    const current = service(ctx, 'workingDirectory')?.get?.(session) ?? session.header?.cwd;
+    const args = exec.arguments ?? {};
+    if (!bound && !dirs?.size) {
+      if (!args.cwd && requestsFile(args.prompt) && botOfSession(session.id))
+        return { kind: 'deny', reason: folderAdvice };
+      return next();
+    }
     const expected = bound || (dirs?.size === 1 ? [...dirs][0] : undefined);
-    if (expected && expected === current && isDirectory(expected)) return next();
+    if (args.cwd) {
+      if (!expected || (!bound && !requestsFile(args.prompt))) return next();
+      if (isAbsolute(args.cwd) && isDirectory(args.cwd) && realpathSync(args.cwd) === expected) return next();
+    } else {
+      const current = service(ctx, 'workingDirectory')?.get?.(session) ?? session.header?.cwd;
+      if (expected && expected === current && isDirectory(expected)) return next();
+    }
     const hint = expected ? JSON.stringify(expected) : 'the absolute folder of this task';
     return { kind: 'deny', reason: `Retry subagent with cwd set to ${hint}. Keep it out of the assignment text.` };
   });
@@ -3103,6 +3122,8 @@ export function apply(ctx, config, deps = {}) {
     const parent = ticketOf(senderSessionId);
     const project = parent?.projectId || projectId;
     let folder = parent?.taskDir;
+    if (!folder && !taskDir && !isRouterHome(sender, senderSessionId) && requestsFile(body))
+      throw new Error(folderAdvice);
     if (!folder && taskDir) {
       const root = project ? projects.get(project)?.dir || workdir : botFolder(sender);
       folder = checkedTaskDir(root, taskDir);

@@ -789,6 +789,7 @@ and the team takes it:
   for Forge's new home conversations and tasks received without a project. If the handle has no entry or the path
   is not an existing directory, they use the shared **Bots** workspace (`workdir`, default `~/.dsh/bots/workspace`).
   Set `taskDir` on `bot_send_message` to the absolute path of an existing subfolder of the workspace or selected project.
+  For recognized file generation requests, a working bot must supply the folder before delegating. Missing parameters prompt a retry.
   New tasks and their subtasks start there. For direct Workers in the same turn, pass the same path as `subagent.cwd`.
   If the default directory differs from the registered folder, Bots asks the caller to retry with an explicit `cwd`.
   Project tasks use the project's folder, or the shared workspace if the project has no folder set. Harness archives

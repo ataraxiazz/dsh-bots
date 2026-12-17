@@ -2276,6 +2276,30 @@ function boardBoot(config) {
 }
 const promptOf = (agent) => [...agent.sections.values()].map((s) => s.text?.()).join('\n');
 
+test('workdirs: file delegations before the parent writes a document need a destination', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'bots-early-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { api, call, made, dispose, h } = boardBoot({ workdir: root });
+  t.after(dispose);
+  const sid = await api.userSend(api.store.find('forge'), '生成空白文档');
+  const agent = h.agentsById.get(sid);
+  const prompt = '请独立完成一个小任务：生成一份空白的 Word 文档（.docx）。';
+  const delegate = { to: '@scout', text: prompt };
+  const spawn = (args, owner = agent) => h.listeners['tools/pre-execute'][0]({ name: 'subagent', agent: owner, arguments: args }, () => 'allowed');
+  const before = made.length;
+  await assert.rejects(call('bot_send_message', delegate, sid), /taskDir/);
+  assert.equal(made.length, before);
+  assert.equal((await spawn({ prompt })).kind, 'deny');
+  assert.equal(await spawn({ prompt: '只读检查，不要生成文件' }), 'allowed');
+  assert.equal(await spawn({ prompt }, { session: { id: 'ordinary' } }), 'allowed');
+  const taskDir = join(realpathSync(root), '空白文档测试四');
+  mkdirSync(taskDir);
+  const { ticket } = await call('bot_send_message', { ...delegate, taskDir }, sid);
+  assert.equal(made.find((m) => m.sessionId === api.tickets.get(ticket.id).sessionId).cwd, taskDir);
+  assert.equal((await spawn({ prompt, cwd: root })).kind, 'deny');
+  assert.equal(await spawn({ prompt, cwd: taskDir }), 'allowed');
+});
+
 test('workdirs: a delegated output folder follows nested tickets and direct Workers stay turn-scoped', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bots-output-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
